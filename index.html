@@ -1,0 +1,1617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Badminton Club Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <style>
+    .sticky-divider {
+      box-shadow: 4px 0 8px -4px rgba(15, 23, 42, 0.14);
+    }
+    html {
+      scroll-behavior: smooth;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen antialiased">
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 max-w-sm bg-slate-900 text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg">
+    <span id="toast-msg"></span>
+  </div>
+
+  <div class="max-w-6xl mx-auto px-4 py-5 md:py-7 space-y-6">
+
+    <!-- HEADER (Clean & Minimal) -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div>
+        <h1 class="text-xl font-bold text-slate-900 flex items-center gap-2">
+          <span>🏸</span> Badminton Club Tracker
+        </h1>
+        <p class="text-xs text-slate-500 mt-0.5">Simple club tracker • Balances, weekly sheet &amp; quick week entry</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" onclick="copyWhatsAppSummary()" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 transition cursor-pointer">
+          📋 Copy Balances
+        </button>
+        <button type="button" onclick="toggleToolsDrawer()" id="tools-toggle-btn" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 transition cursor-pointer">
+          ⋯ Tools &amp; Muse
+        </button>
+      </div>
+    </header>
+
+    <!-- 3 SIMPLE TABS -->
+    <nav class="grid grid-cols-3 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm">
+      <button type="button" onclick="setTab('owes')" id="tab-owes" class="py-2.5 px-3 text-xs sm:text-sm font-bold rounded-xl bg-slate-900 text-white transition cursor-pointer">
+        Who Owes
+      </button>
+      <button type="button" onclick="setTab('sheet')" id="tab-sheet" class="py-2.5 px-3 text-xs sm:text-sm font-semibold rounded-xl text-slate-600 hover:bg-slate-100 transition cursor-pointer">
+        Weekly Sheet
+      </button>
+      <button type="button" onclick="setTab('add')" id="tab-add" class="py-2.5 px-3 text-xs sm:text-sm font-semibold rounded-xl text-emerald-700 hover:bg-emerald-50 transition cursor-pointer">
+        + Add Week
+      </button>
+    </nav>
+
+    <!-- COLLAPSIBLE TOOLS & MUSE DRAWER (Hidden by default to keep page super clean) -->
+    <section id="tools-drawer" class="hidden bg-white rounded-2xl border border-slate-200 p-4 md:p-5 shadow-sm space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold text-slate-900">Tools, Backups &amp; Muse Setup</h2>
+        <button type="button" onclick="toggleToolsDrawer()" class="text-xs text-slate-500 hover:text-slate-800 cursor-pointer">Close ✕</button>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <label class="cursor-pointer px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100">
+          📥 Import Google Sheet CSV
+          <input type="file" id="csv-upload" accept=".csv" class="hidden" onchange="handleCSVUpload(event)" />
+        </label>
+        <button type="button" onclick="document.getElementById('json-upload').click()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">
+          📂 Import Backup (JSON)
+          <input type="file" id="json-upload" accept=".json,application/json" class="hidden" onchange="handleJSONUpload(event)" />
+        </button>
+        <button type="button" onclick="exportJSON()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">
+          💾 Export Backup (JSON)
+        </button>
+      </div>
+
+      <!-- Manage Players -->
+      <div class="pt-3 border-t border-slate-100 space-y-2">
+        <div class="text-xs font-semibold text-slate-600">Manage Players</div>
+        <form onsubmit="addPlayer(event)" class="flex gap-2 max-w-sm">
+          <input type="text" id="new-player-name" placeholder="Add new player name..." required class="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg" />
+          <button type="submit" class="px-3.5 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-800 cursor-pointer">Add</button>
+        </form>
+        <div id="roster-pills" class="flex flex-wrap gap-1.5 pt-1"></div>
+      </div>
+
+      <!-- Muse URL Setup -->
+      <div class="pt-3 border-t border-slate-100 space-y-2">
+        <div class="text-xs font-semibold text-slate-600">Muse Quick-Add Integration</div>
+        <p class="text-xs text-slate-500">Once hosted online, paste your live site URL below and copy the ready-made instructions into Muse.</p>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input type="text" id="muse-base-url" placeholder="https://your-site.netlify.app" class="flex-1 px-3 py-1.5 text-xs font-mono border border-slate-300 rounded-lg" />
+          <button type="button" onclick="copyMusePrompt()" class="px-3.5 py-1.5 text-xs font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 cursor-pointer shrink-0">
+            ✨ Copy Muse Prompt
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 1: WHO OWES OUTSTANDING                                         -->
+    <!-- ================================================================== -->
+    <section id="panel-owes" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="p-4 md:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Who Owes Outstanding</h2>
+          <p class="text-xs text-slate-500">Tap <strong>Mark Paid</strong> when someone sends money to clear their balance.</p>
+        </div>
+        <div id="summary-pills" class="flex flex-wrap gap-2 text-xs"></div>
+      </div>
+
+      <div class="p-4 md:p-5 space-y-4">
+        <!-- Players who owe money -->
+        <div id="owes-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
+
+        <!-- Players owed credit (court bookers) & settled players -->
+        <div id="credit-settled-bar" class="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 2: WEEKLY SHEET (PLAYED + DEBTS CLEARED, LIKE GOOGLE SHEET)     -->
+    <!-- ================================================================== -->
+    <section id="panel-sheet" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="p-4 md:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Weekly Sheet — Attendance &amp; Cleared Debts</h2>
+          <p class="text-xs text-slate-500">Scroll sideways to view each week. Top shows who played (1 = played, 2 = +1 guest); bottom shows payments received.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="scrollSheetRight()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">
+            Latest Week →
+          </button>
+          <button type="button" onclick="setTab('add')" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 cursor-pointer">
+            + New Column
+          </button>
+        </div>
+      </div>
+
+      <div id="sheet-scroll" class="overflow-x-auto">
+        <table class="text-xs border-collapse whitespace-nowrap w-max min-w-full" id="weekly-sheet-table">
+          <thead id="sheet-thead"></thead>
+          <tbody id="sheet-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+        <span>Tip: Click any week date header to delete a mistaken week, or click any payment cell to log a payment for that week.</span>
+        <span id="sheet-stats"></span>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 3: ADD A NEW WEEK (NEW GOOGLE SHEET COLUMN)                     -->
+    <!-- ================================================================== -->
+    <section id="panel-add" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="p-4 md:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Add a New Week</h2>
+          <p class="text-xs text-slate-500">Works like adding a new column to the sheet: pick the date &amp; courts, tick who played, and optionally enter any payments cleared.</p>
+        </div>
+        <span id="new-week-split" class="text-xs font-bold text-indigo-700 bg-indigo-50 px-3 py-1.5 rounded-full w-fit">
+          0 spots • £0.00 / spot
+        </span>
+      </div>
+
+      <form onsubmit="saveNewWeek(event)" class="p-4 md:p-5 space-y-5">
+        <!-- Week metadata row -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Week Date</label>
+            <input type="date" id="wk-date" required class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1"># Courts</label>
+            <input type="number" id="wk-courts" value="1" min="1" max="10" oninput="updateNewWeekSplit()" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Cost / Court (£)</label>
+            <input type="number" id="wk-cpc" value="10" step="0.5" min="0" oninput="updateNewWeekSplit()" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Court Paid By</label>
+            <select id="wk-payer" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"></select>
+          </div>
+        </div>
+
+        <!-- Optional quick paste helper (collapsed cleanly) -->
+        <div>
+          <button type="button" onclick="toggleQuickPaste()" class="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">
+            ⚡ Or paste a quick message (e.g. "Bron, Carolyn, Sara x2 - 2 courts £20 paid by Sara")
+          </button>
+          <div id="quick-paste-box" class="hidden mt-2 flex flex-col sm:flex-row gap-2 bg-emerald-50/70 p-3 rounded-xl border border-emerald-200">
+            <input type="text" id="wk-quick-text" placeholder="Bron, Carolyn, Sara x2 - 2 courts £20 paid by Sara" class="flex-1 px-3 py-1.5 text-xs bg-white border border-emerald-300 rounded-lg" />
+            <button type="button" onclick="parseQuickLine()" class="px-3.5 py-1.5 text-xs font-bold bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 cursor-pointer shrink-0">
+              Fill Column
+            </button>
+          </div>
+        </div>
+
+        <!-- Column-style player list: Attendance + Optional Payment Cleared -->
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
+          <div class="grid grid-cols-12 bg-slate-50 border-b border-slate-200 px-3 py-2 text-[11px] font-bold uppercase text-slate-500">
+            <div class="col-span-4 sm:col-span-5">Player</div>
+            <div class="col-span-4 sm:col-span-4 text-center">Played (Spots)</div>
+            <div class="col-span-4 sm:col-span-3 text-right">Debt Cleared (£)</div>
+          </div>
+          <div id="new-week-rows" class="divide-y divide-slate-100"></div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <button type="button" onclick="resetNewWeekForm()" class="px-4 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-100 rounded-xl cursor-pointer">
+            Clear Form
+          </button>
+          <button type="submit" class="px-6 py-2.5 text-sm font-bold bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 shadow-sm transition cursor-pointer">
+            Save Week to Sheet
+          </button>
+        </div>
+      </form>
+    </section>
+
+  </div>
+
+  <!-- QUICK PAYMENT MODAL -->
+  <div id="pay-modal" class="hidden fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-base text-slate-900" id="pay-modal-title">Record Payment</h3>
+        <button type="button" onclick="closePayModal()" class="text-slate-400 hover:text-slate-700 text-sm cursor-pointer">✕</button>
+      </div>
+      <input type="hidden" id="pay-player-id" />
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">Amount (£)</label>
+          <input type="number" step="0.01" id="pay-amount" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">Date</label>
+          <input type="date" id="pay-date" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-500 mb-1">Note (Optional)</label>
+        <input type="text" id="pay-note" placeholder="e.g. Bank transfer / cash" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm" />
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="closePayModal()" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">Cancel</button>
+        <button type="button" onclick="submitPayment()" class="px-4 py-2 text-xs font-bold bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 cursor-pointer">Save Payment</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WEEK / PAYMENT CELL DETAIL MODAL (for viewing or deleting mistakes cleanly) -->
+  <div id="cell-modal" class="hidden fixed inset-0 bg-slate-900/45 flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="font-bold text-base text-slate-900" id="cell-modal-title">Details</h3>
+          <p class="text-xs text-slate-500" id="cell-modal-sub"></p>
+        </div>
+        <button type="button" onclick="closeCellModal()" class="text-slate-400 hover:text-slate-700 text-sm cursor-pointer">✕</button>
+      </div>
+      <div id="cell-modal-body" class="space-y-2 text-xs max-h-64 overflow-y-auto"></div>
+      <div id="cell-modal-actions" class="flex justify-end gap-2 pt-2 border-t border-slate-100"></div>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_STATE = {
+      players: [
+        { id: 'bron', name: 'Bron' },
+        { id: 'carolyn', name: 'Carolyn' },
+        { id: 'cath', name: 'Cath' },
+        { id: 'eileen', name: 'Eileen' },
+        { id: 'helen', name: 'Helen' },
+        { id: 'ingrid', name: 'Ingrid' },
+        { id: 'karen', name: 'Karen' },
+        { id: 'liz', name: 'Liz' },
+        { id: 'martin', name: 'Martin' },
+        { id: 'sara', name: 'Sara' },
+        { id: 'shauna', name: 'Shauna' }
+      ],
+      sessions: [
+        {
+          id: 'historical_summary',
+          date: '2026-10-12',
+          label: 'Previous 66 Weeks',
+          courts: 1,
+          costPerCourt: 10,
+          totalCost: 777.50,
+          customCharges: {
+            bron: 88.38, carolyn: 148.71, cath: 102.48, eileen: 35.67,
+            helen: 0.00, ingrid: 59.81, karen: 74.29, liz: 29.91,
+            martin: 25.33, sara: 106.21, shauna: 106.71
+          },
+          attendance: {
+            bron: 36, carolyn: 62, cath: 42, eileen: 15,
+            helen: 0, ingrid: 25, karen: 31, liz: 12,
+            martin: 10, sara: 44, shauna: 45
+          }
+        }
+      ],
+      payments: [
+        { id: 'init_bron', date: 'Imported', playerId: 'bron', amount: 78.88, note: 'Sheet Total Paid' },
+        { id: 'init_carolyn', date: 'Imported', playerId: 'carolyn', amount: 145.36, note: 'Sheet Total Paid' },
+        { id: 'init_cath', date: 'Imported', playerId: 'cath', amount: 86.03, note: 'Sheet Total Paid' },
+        { id: 'init_eileen', date: 'Imported', playerId: 'eileen', amount: 28.67, note: 'Sheet Total Paid' },
+        { id: 'init_helen', date: 'Imported', playerId: 'helen', amount: -2.67, note: 'Sheet Opening Balance' },
+        { id: 'init_ingrid', date: 'Imported', playerId: 'ingrid', amount: 59.81, note: 'Sheet Total Paid' },
+        { id: 'init_karen', date: 'Imported', playerId: 'karen', amount: 71.79, note: 'Sheet Total Paid' },
+        { id: 'init_liz', date: 'Imported', playerId: 'liz', amount: 19.91, note: 'Sheet Total Paid' },
+        { id: 'init_martin', date: 'Imported', playerId: 'martin', amount: 20.33, note: 'Sheet Total Paid' },
+        { id: 'init_sara', date: 'Imported', playerId: 'sara', amount: 530.00, note: 'Sheet Total Paid (Court Bookings)' },
+        { id: 'init_shauna', date: 'Imported', playerId: 'shauna', amount: 97.71, note: 'Sheet Total Paid' }
+      ]
+    };
+
+    function safeGet(store, key) { try { return store.getItem(key); } catch { return null; } }
+    function safeSet(store, key, val) { try { store.setItem(key, val); } catch {} }
+
+    let state = (() => {
+      try {
+        const raw = safeGet(localStorage, 'badminton_club_v2');
+        return raw ? JSON.parse(raw) : structuredClone(DEFAULT_STATE);
+      } catch {
+        return structuredClone(DEFAULT_STATE);
+      }
+    })();
+
+    let wkSpots = {};
+    let wkPaid = {};
+    let toastTimer = null;
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 3000);
+    }
+
+    function saveState() {
+      safeSet(localStorage, 'badminton_club_v2', JSON.stringify(state));
+      renderAll();
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function formatShortDate(dateStr, isSummary) {
+      if (isSummary) return 'Prior 66 wks';
+      if (dateStr === 'Imported' || dateStr === 'Opening') return dateStr;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        const [y, m, d] = dateStr.split('-').map(Number);
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return `${d} ${months[m - 1]}`;
+      }
+      return dateStr || '—';
+    }
+
+    function todayISO() {
+      const d = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+
+    function round2(n) {
+      return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+    }
+
+    function fmtGBP(n) {
+      const val = round2(n || 0);
+      const abs = Math.abs(val).toFixed(2);
+      return val < 0 ? `-£${abs}` : `£${abs}`;
+    }
+
+    function makeId(prefix) {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    function slugifyName(name) {
+      return String(name).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || makeId('p');
+    }
+
+    function findPlayer(query) {
+      if (!query) return null;
+      const q = String(query).trim().toLowerCase();
+      if (!q) return null;
+      return state.players.find(p => p.id.toLowerCase() === q || p.name.toLowerCase() === q)
+        || state.players.find(p => p.name.toLowerCase().startsWith(q));
+    }
+
+    function findOrCreatePlayer(rawName) {
+      const existing = findPlayer(rawName);
+      if (existing) return existing;
+      const clean = String(rawName).trim();
+      if (!clean) return null;
+      const displayName = clean.charAt(0).toUpperCase() + clean.slice(1);
+      let id = slugifyName(clean);
+      if (state.players.some(p => p.id === id)) {
+        id = `${id}_${Date.now().toString(36).slice(-3)}`;
+      }
+      const player = { id, name: displayName };
+      state.players.push(player);
+      state.players.sort((a, b) => a.name.localeCompare(b.name));
+      return player;
+    }
+
+    function getSessionTotalSpots(s) {
+      return Object.values(s.attendance || {}).reduce((sum, v) => sum + (Number(v) || 0), 0);
+    }
+
+    function getSessionTotalCost(s) {
+      if (typeof s.totalCost === 'number' && !Number.isNaN(s.totalCost)) return s.totalCost;
+      return round2((Number(s.courts) || 0) * (Number(s.costPerCourt) || 0));
+    }
+
+    function getPlayerSessionCharge(s, playerId) {
+      if (s.customCharges && typeof s.customCharges[playerId] === 'number') {
+        return s.customCharges[playerId];
+      }
+      const spots = Number((s.attendance || {})[playerId]) || 0;
+      if (spots <= 0) return 0;
+      const totalSpots = getSessionTotalSpots(s);
+      if (totalSpots <= 0) return 0;
+      return (getSessionTotalCost(s) / totalSpots) * spots;
+    }
+
+    function computeBalances() {
+      return state.players.map(player => {
+        let charged = 0;
+        let spots = 0;
+        for (const s of state.sessions) {
+          charged += getPlayerSessionCharge(s, player.id);
+          spots += Number((s.attendance || {})[player.id]) || 0;
+        }
+        let paid = 0;
+        for (const pay of state.payments) {
+          if (pay.playerId === player.id) paid += Number(pay.amount) || 0;
+        }
+        const balance = round2(charged - paid);
+        return {
+          ...player,
+          spots,
+          charged: round2(charged),
+          paid: round2(paid),
+          balance
+        };
+      });
+    }
+
+    // =========================================================================
+    // NAVIGATION & DRAWERS
+    // =========================================================================
+    function setTab(tab) {
+      const tabs = ['owes', 'sheet', 'add'];
+      for (const t of tabs) {
+        const panel = document.getElementById(`panel-${t}`);
+        const btn = document.getElementById(`tab-${t}`);
+        const active = t === tab;
+        panel.classList.toggle('hidden', !active);
+        if (active) {
+          btn.className = t === 'add'
+            ? 'py-2.5 px-3 text-xs sm:text-sm font-bold rounded-xl bg-emerald-600 text-white transition cursor-pointer'
+            : 'py-2.5 px-3 text-xs sm:text-sm font-bold rounded-xl bg-slate-900 text-white transition cursor-pointer';
+        } else {
+          btn.className = t === 'add'
+            ? 'py-2.5 px-3 text-xs sm:text-sm font-semibold rounded-xl text-emerald-700 hover:bg-emerald-50 transition cursor-pointer'
+            : 'py-2.5 px-3 text-xs sm:text-sm font-semibold rounded-xl text-slate-600 hover:bg-slate-100 transition cursor-pointer';
+        }
+      }
+      if (tab === 'sheet') {
+        requestAnimationFrame(() => scrollSheetRight());
+      }
+    }
+
+    function toggleToolsDrawer() {
+      const drawer = document.getElementById('tools-drawer');
+      drawer.classList.toggle('hidden');
+    }
+
+    function toggleQuickPaste() {
+      document.getElementById('quick-paste-box').classList.toggle('hidden');
+    }
+
+    function scrollSheetRight() {
+      const el = document.getElementById('sheet-scroll');
+      if (el) el.scrollLeft = el.scrollWidth;
+    }
+
+    // =========================================================================
+    // RENDER: TAB 1 (WHO OWES)
+    // =========================================================================
+    function renderOwes() {
+      const balances = computeBalances();
+      const debtors = balances.filter(b => b.balance > 0.005).sort((a, b) => b.balance - a.balance);
+      const creditors = balances.filter(b => b.balance < -0.005).sort((a, b) => a.balance - b.balance);
+      const settled = balances.filter(b => Math.abs(b.balance) <= 0.005).sort((a, b) => a.name.localeCompare(b.name));
+
+      const totalOwed = round2(debtors.reduce((sum, b) => sum + b.balance, 0));
+      const totalCredit = round2(creditors.reduce((sum, b) => sum + Math.abs(b.balance), 0));
+
+      document.getElementById('summary-pills').innerHTML = `
+        <span class="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 font-bold border border-rose-200">
+          Owed: ${fmtGBP(totalOwed)} (${debtors.length})
+        </span>
+        ${totalCredit > 0 ? `
+          <span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
+            In Credit: ${fmtGBP(totalCredit)}
+          </span>
+        ` : ''}
+      `;
+
+      const owesList = document.getElementById('owes-list');
+      if (debtors.length === 0) {
+        owesList.innerHTML = `
+          <div class="col-span-full text-center py-8 bg-emerald-50/60 border border-emerald-200 rounded-xl">
+            <div class="text-2xl mb-1">🎉</div>
+            <div class="text-sm font-bold text-emerald-800">Everyone is all square!</div>
+            <div class="text-xs text-emerald-600 mt-0.5">No outstanding balances right now.</div>
+          </div>
+        `;
+      } else {
+        owesList.innerHTML = debtors.map(p => `
+          <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-white hover:border-slate-300 transition">
+            <div class="min-w-0">
+              <div class="font-bold text-sm text-slate-900 truncate">${escapeHtml(p.name)}</div>
+              <div class="text-[11px] text-slate-500">${p.spots} spot${p.spots === 1 ? '' : 's'} • Paid ${fmtGBP(p.paid)}</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-sm font-extrabold text-rose-600">${fmtGBP(p.balance)}</span>
+              <button type="button" onclick="openPayModal('${escapeHtml(p.id)}', ${p.balance.toFixed(2)})" class="px-2.5 py-1.5 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition cursor-pointer">
+                Mark Paid
+              </button>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      const bar = document.getElementById('credit-settled-bar');
+      const parts = [];
+      if (creditors.length > 0) {
+        parts.push('<span class="text-[11px] font-bold uppercase text-slate-400 mr-1">In Credit:</span>');
+        for (const p of creditors) {
+          parts.push(`
+            <button type="button" onclick="openPayModal('${escapeHtml(p.id)}', '')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 cursor-pointer">
+              <span class="font-semibold">${escapeHtml(p.name)}</span>
+              <span class="font-bold">+${fmtGBP(Math.abs(p.balance))}</span>
+            </button>
+          `);
+        }
+      }
+      if (settled.length > 0) {
+        parts.push('<span class="text-[11px] font-bold uppercase text-slate-400 ml-1 mr-1">Settled:</span>');
+        for (const p of settled) {
+          parts.push(`
+            <button type="button" onclick="openPayModal('${escapeHtml(p.id)}', '')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">
+              <span>${escapeHtml(p.name)}</span>
+              <span class="text-emerald-600">✓</span>
+            </button>
+          `);
+        }
+      }
+      bar.innerHTML = parts.join('');
+    }
+
+    // =========================================================================
+    // RENDER: TAB 2 (WEEKLY SHEET)
+    // =========================================================================
+    function buildSheetColumns() {
+      const cols = [];
+      const summary = state.sessions.find(s => s.id === 'historical_summary');
+      const otherSessions = state.sessions
+        .filter(s => s.id !== 'historical_summary')
+        .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+      if (summary) {
+        cols.push({ key: summary.id, date: summary.date, isSummary: true, session: summary });
+      }
+      for (const s of otherSessions) {
+        cols.push({ key: s.id, date: s.date, isSummary: false, session: s });
+      }
+
+      // Include any standalone payment dates that don't have a session column
+      const sessionDates = new Set(otherSessions.map(s => s.date));
+      const standaloneDates = new Set();
+      for (const p of state.payments) {
+        if (p.date === 'Imported' || p.date === 'Opening') {
+          if (!summary) standaloneDates.add(p.date);
+          continue;
+        }
+        if (p.sessionId && cols.some(c => c.session && c.session.id === p.sessionId)) continue;
+        if (!sessionDates.has(p.date)) standaloneDates.add(p.date);
+      }
+      for (const d of Array.from(standaloneDates).sort()) {
+        cols.push({ key: `paydate_${d}`, date: d, isSummary: false, session: null });
+      }
+
+      // Re-sort non-summary columns chronologically
+      const head = cols.filter(c => c.isSummary);
+      const rest = cols.filter(c => !c.isSummary).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      return [...head, ...rest];
+    }
+
+    function getPaymentsForCell(col, playerId) {
+      return state.payments.filter(p => {
+        if (p.playerId !== playerId) return false;
+        if (col.isSummary) {
+          return p.sessionId === col.session.id || p.date === 'Imported' || p.date === 'Opening';
+        }
+        if (col.session) {
+          if (p.sessionId) return p.sessionId === col.session.id;
+          return p.date === col.date;
+        }
+        return !p.sessionId && p.date === col.date;
+      });
+    }
+
+    function renderSheet() {
+      const cols = buildSheetColumns();
+      const balances = computeBalances();
+      const balMap = Object.fromEntries(balances.map(b => [b.id, b]));
+
+      const thead = document.getElementById('sheet-thead');
+      const tbody = document.getElementById('sheet-tbody');
+
+      thead.innerHTML = `
+        <tr class="bg-slate-50 border-b border-slate-200 text-slate-600">
+          <th class="sticky left-0 z-20 bg-slate-50 sticky-divider text-left px-3 py-2.5 font-bold min-w-[120px]">Player</th>
+          ${cols.map(c => {
+            const label = formatShortDate(c.date, c.isSummary);
+            const sub = c.session
+              ? `${fmtGBP(getSessionTotalCost(c.session))}`
+              : 'Payments';
+            if (c.session) {
+              return `
+                <th class="px-2.5 py-2 text-center font-bold border-l border-slate-100 min-w-[78px]">
+                  <button type="button" onclick="openSessionModal('${escapeHtml(c.session.id)}')" class="hover:text-indigo-600 cursor-pointer block w-full" title="Click to inspect or delete week">
+                    <div>${escapeHtml(label)}</div>
+                    <div class="text-[10px] font-medium text-slate-400">${escapeHtml(sub)}</div>
+                  </button>
+                </th>
+              `;
+            }
+            return `
+              <th class="px-2.5 py-2 text-center font-semibold text-slate-500 border-l border-slate-100 min-w-[78px]">
+                <div>${escapeHtml(label)}</div>
+                <div class="text-[10px] font-normal text-slate-400">Payments</div>
+              </th>
+            `;
+          }).join('')}
+          <th class="px-3 py-2.5 text-right font-bold border-l border-slate-200 bg-slate-100/70 min-w-[84px]">Total</th>
+        </tr>
+      `;
+
+      const rows = [];
+
+      // Section 1: Attendance
+      rows.push(`
+        <tr class="bg-indigo-50/70 border-y border-indigo-100">
+          <td class="sticky left-0 z-10 bg-indigo-50 sticky-divider px-3 py-1.5 font-bold text-indigo-800 uppercase text-[10px] tracking-wider">Played (Spots)</td>
+          ${cols.map(c => {
+            if (!c.session) return `<td class="px-2 py-1.5 text-center text-[10px] text-slate-400 border-l border-indigo-100/60">—</td>`;
+            const totalSpots = getSessionTotalSpots(c.session);
+            const perSpot = totalSpots > 0 ? getSessionTotalCost(c.session) / totalSpots : 0;
+            const info = c.isSummary ? `${totalSpots} spots` : `${fmtGBP(perSpot)}/ea`;
+            return `<td class="px-2 py-1.5 text-center text-[10px] font-semibold text-indigo-700 border-l border-indigo-100/60">${info}</td>`;
+          }).join('')}
+          <td class="px-3 py-1.5 text-right text-[10px] font-bold text-indigo-800 border-l border-indigo-100 bg-indigo-50">Charged</td>
+        </tr>
+      `);
+
+      for (const p of state.players) {
+        const b = balMap[p.id];
+        rows.push(`
+          <tr class="border-b border-slate-100 hover:bg-slate-50/80">
+            <td class="sticky left-0 z-10 bg-white sticky-divider px-3 py-2 font-semibold text-slate-800">${escapeHtml(p.name)}</td>
+            ${cols.map(c => {
+              const spots = c.session ? (Number((c.session.attendance || {})[p.id]) || 0) : 0;
+              if (spots > 0) {
+                const badge = spots > 1
+                  ? 'bg-indigo-100 text-indigo-800 font-bold'
+                  : 'bg-slate-100 text-slate-800 font-semibold';
+                return `<td class="px-2 py-1.5 text-center border-l border-slate-100"><span class="inline-block min-w-[24px] px-1.5 py-0.5 rounded-md ${badge}">${spots}</span></td>`;
+              }
+              return `<td class="px-2 py-1.5 text-center text-slate-300 border-l border-slate-100">·</td>`;
+            }).join('')}
+            <td class="px-3 py-2 text-right font-semibold text-slate-700 border-l border-slate-200 bg-slate-50/50">${fmtGBP(b.charged)}</td>
+          </tr>
+        `);
+      }
+
+      // Attendance totals row
+      const grandCharged = round2(balances.reduce((s, b) => s + b.charged, 0));
+      rows.push(`
+        <tr class="bg-slate-50 border-b-2 border-slate-200 font-bold text-slate-700">
+          <td class="sticky left-0 z-10 bg-slate-50 sticky-divider px-3 py-2">Total Spots</td>
+          ${cols.map(c => {
+            const totalSpots = c.session ? getSessionTotalSpots(c.session) : 0;
+            return `<td class="px-2 py-2 text-center border-l border-slate-200/70">${totalSpots || '—'}</td>`;
+          }).join('')}
+          <td class="px-3 py-2 text-right border-l border-slate-200">${fmtGBP(grandCharged)}</td>
+        </tr>
+      `);
+
+      // Section 2: Payments Received
+      rows.push(`
+        <tr class="bg-emerald-50/80 border-b border-emerald-100">
+          <td class="sticky left-0 z-10 bg-emerald-50 sticky-divider px-3 py-1.5 font-bold text-emerald-800 uppercase text-[10px] tracking-wider">Payments Received</td>
+          ${cols.map(() => `<td class="px-2 py-1.5 border-l border-emerald-100/60"></td>`).join('')}
+          <td class="px-3 py-1.5 text-right text-[10px] font-bold text-emerald-800 border-l border-emerald-100 bg-emerald-50">Balance</td>
+        </tr>
+      `);
+
+      for (const p of state.players) {
+        const b = balMap[p.id];
+        const balCls = b.balance > 0.005
+          ? 'text-rose-600 font-bold'
+          : b.balance < -0.005
+            ? 'text-emerald-700 font-bold'
+            : 'text-slate-400 font-medium';
+        const balText = b.balance > 0.005
+          ? `Owes ${fmtGBP(b.balance)}`
+          : b.balance < -0.005
+            ? `+${fmtGBP(Math.abs(b.balance))}`
+            : '£0.00';
+
+        rows.push(`
+          <tr class="border-b border-slate-100 hover:bg-slate-50/80">
+            <td class="sticky left-0 z-10 bg-white sticky-divider px-3 py-2 font-semibold text-slate-800">${escapeHtml(p.name)}</td>
+            ${cols.map(c => {
+              const cellPays = getPaymentsForCell(c, p.id);
+              const sum = round2(cellPays.reduce((acc, x) => acc + (Number(x.amount) || 0), 0));
+              const clickFn = `openPaymentCellModal('${escapeHtml(c.key)}', '${escapeHtml(p.id)}')`;
+              if (cellPays.length > 0) {
+                const cls = sum >= 0 ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100' : 'text-amber-700 bg-amber-50 hover:bg-amber-100';
+                return `
+                  <td class="px-1.5 py-1 text-center border-l border-slate-100">
+                    <button type="button" onclick="${clickFn}" class="px-1.5 py-0.5 rounded-md font-semibold ${cls} cursor-pointer">
+                      ${fmtGBP(sum)}
+                    </button>
+                  </td>
+                `;
+              }
+              return `
+                <td class="px-1.5 py-1 text-center border-l border-slate-100">
+                  <button type="button" onclick="${clickFn}" class="w-full py-0.5 text-slate-300 hover:text-emerald-600 hover:bg-emerald-50/60 rounded cursor-pointer" title="Log payment for ${escapeHtml(p.name)}">·</button>
+                </td>
+              `;
+            }).join('')}
+            <td class="px-3 py-2 text-right border-l border-slate-200 bg-slate-50/50 ${balCls}">${balText}</td>
+          </tr>
+        `);
+      }
+
+      tbody.innerHTML = rows.join('');
+
+      const nonSummaryCount = state.sessions.filter(s => s.id !== 'historical_summary').length;
+      const totalPaidAll = round2(state.payments.reduce((s, p) => s + (Number(p.amount) || 0), 0));
+      document.getElementById('sheet-stats').textContent = `${state.players.length} players • ${nonSummaryCount} logged week${nonSummaryCount === 1 ? '' : 's'} • ${fmtGBP(totalPaidAll)} total recorded payments`;
+    }
+
+    // =========================================================================
+    // RENDER: TAB 3 (ADD A NEW WEEK)
+    // =========================================================================
+    function renderPayerSelect() {
+      const select = document.getElementById('wk-payer');
+      const prev = select.value;
+      const options = [
+        '<option value="">— No court payer —</option>',
+        ...state.players.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`)
+      ];
+      select.innerHTML = options.join('');
+      if (prev && state.players.some(p => p.id === prev)) {
+        select.value = prev;
+      } else if (state.players.some(p => p.id === 'sara')) {
+        select.value = 'sara';
+      }
+    }
+
+    function renderNewWeekRows() {
+      const balances = computeBalances();
+      const balMap = Object.fromEntries(balances.map(b => [b.id, b]));
+      const container = document.getElementById('new-week-rows');
+
+      container.innerHTML = state.players.map(p => {
+        const spots = Number(wkSpots[p.id]) || 0;
+        const paidVal = wkPaid[p.id] !== undefined && wkPaid[p.id] !== '' ? wkPaid[p.id] : '';
+        const b = balMap[p.id];
+        const balHint = b && b.balance > 0.005
+          ? `<span class="text-[10px] text-rose-500 font-medium ml-1.5">owes ${fmtGBP(b.balance)}</span>`
+          : '';
+
+        return `
+          <div class="grid grid-cols-12 items-center px-3 py-2 text-xs ${spots > 0 ? 'bg-emerald-50/40' : 'bg-white'}">
+            <div class="col-span-4 sm:col-span-5 font-semibold text-slate-800 truncate pr-2">
+              ${escapeHtml(p.name)}${balHint}
+            </div>
+            <div class="col-span-4 sm:col-span-4 flex items-center justify-center gap-1.5">
+              <button type="button" onclick="adjustWkSpot('${escapeHtml(p.id)}', -1)" class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 font-bold cursor-pointer">−</button>
+              <button type="button" onclick="toggleWkSpot('${escapeHtml(p.id)}')" class="min-w-[34px] h-7 px-2 rounded-lg font-bold cursor-pointer transition ${spots > 0 ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}">
+                ${spots}
+              </button>
+              <button type="button" onclick="adjustWkSpot('${escapeHtml(p.id)}', 1)" class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 font-bold cursor-pointer">+</button>
+            </div>
+            <div class="col-span-4 sm:col-span-3 flex justify-end">
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="0.00"
+                value="${escapeHtml(paidVal)}"
+                oninput="wkPaid['${escapeHtml(p.id)}'] = this.value"
+                class="w-24 px-2 py-1 text-right border border-slate-200 rounded-lg text-xs bg-white focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      updateNewWeekSplit();
+    }
+
+    function toggleWkSpot(playerId) {
+      wkSpots[playerId] = (Number(wkSpots[playerId]) || 0) > 0 ? 0 : 1;
+      renderNewWeekRows();
+    }
+
+    function adjustWkSpot(playerId, delta) {
+      const next = Math.max(0, (Number(wkSpots[playerId]) || 0) + delta);
+      wkSpots[playerId] = next;
+      renderNewWeekRows();
+    }
+
+    function updateNewWeekSplit() {
+      const courts = Math.max(0, Number(document.getElementById('wk-courts').value) || 0);
+      const cpc = Math.max(0, Number(document.getElementById('wk-cpc').value) || 0);
+      const totalCost = round2(courts * cpc);
+      const totalSpots = Object.values(wkSpots).reduce((sum, v) => sum + (Number(v) || 0), 0);
+      const perSpot = totalSpots > 0 ? totalCost / totalSpots : 0;
+      document.getElementById('new-week-split').textContent =
+        `${totalSpots} spot${totalSpots === 1 ? '' : 's'} • ${fmtGBP(totalCost)} total • ${fmtGBP(perSpot)} / spot`;
+    }
+
+    function resetNewWeekForm() {
+      wkSpots = {};
+      wkPaid = {};
+      document.getElementById('wk-date').value = todayISO();
+      document.getElementById('wk-courts').value = '1';
+      document.getElementById('wk-cpc').value = '10';
+      document.getElementById('wk-quick-text').value = '';
+      renderPayerSelect();
+      renderNewWeekRows();
+    }
+
+    function saveNewWeek(event) {
+      event.preventDefault();
+      const date = document.getElementById('wk-date').value || todayISO();
+      const courts = Math.max(1, Number(document.getElementById('wk-courts').value) || 1);
+      const costPerCourt = Math.max(0, Number(document.getElementById('wk-cpc').value) || 0);
+      const totalCost = round2(courts * costPerCourt);
+      const payerId = document.getElementById('wk-payer').value || '';
+
+      const attendance = {};
+      let totalSpots = 0;
+      for (const p of state.players) {
+        const s = Number(wkSpots[p.id]) || 0;
+        if (s > 0) {
+          attendance[p.id] = s;
+          totalSpots += s;
+        }
+      }
+
+      if (totalSpots === 0) {
+        showToast('Please select at least 1 player who played.');
+        return;
+      }
+
+      const sessionId = makeId('wk');
+      state.sessions.push({
+        id: sessionId,
+        date,
+        courts,
+        costPerCourt,
+        totalCost,
+        payerId: payerId || null,
+        attendance
+      });
+
+      if (payerId && totalCost > 0) {
+        state.payments.push({
+          id: makeId('court'),
+          date,
+          playerId: payerId,
+          amount: totalCost,
+          note: `Court booking (${courts} court${courts === 1 ? '' : 's'})`,
+          sessionId
+        });
+      }
+
+      let clearedCount = 0;
+      for (const p of state.players) {
+        const amt = round2(parseFloat(wkPaid[p.id]));
+        if (!Number.isNaN(amt) && amt > 0) {
+          state.payments.push({
+            id: makeId('pay'),
+            date,
+            playerId: p.id,
+            amount: amt,
+            note: 'Debt cleared',
+            sessionId
+          });
+          clearedCount++;
+        }
+      }
+
+      resetNewWeekForm();
+      saveState();
+      setTab('owes');
+      showToast(`Saved ${formatShortDate(date)} (${totalSpots} spots, ${fmtGBP(totalCost)})${clearedCount ? ` + ${clearedCount} payment${clearedCount === 1 ? '' : 's'}` : ''}.`);
+    }
+
+    function parseQuickLine() {
+      const raw = (document.getElementById('wk-quick-text').value || '').trim();
+      if (!raw) return;
+
+      // Date extraction (YYYY-MM-DD)
+      const isoMatch = raw.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+      if (isoMatch) document.getElementById('wk-date').value = isoMatch[1];
+
+      // Courts extraction
+      const courtsMatch = raw.match(/(\d+)\s*courts?/i);
+      let courts = courtsMatch ? Math.max(1, parseInt(courtsMatch[1], 10)) : Number(document.getElementById('wk-courts').value) || 1;
+      document.getElementById('wk-courts').value = String(courts);
+
+      // Cost extraction
+      const perCourtMatch = raw.match(/£\s*(\d+(?:\.\d+)?)\s*(?:\/|per\s*court|each)/i);
+      const totalCostMatch = raw.match(/£\s*(\d+(?:\.\d+)?)/);
+      if (perCourtMatch) {
+        document.getElementById('wk-cpc').value = String(parseFloat(perCourtMatch[1]));
+      } else if (totalCostMatch) {
+        const total = parseFloat(totalCostMatch[1]);
+        document.getElementById('wk-cpc').value = String(round2(total / courts));
+      }
+
+      // Payer extraction
+      const payerMatch = raw.match(/(?:paid|booked|payer)\s*(?:by|:)?\s*([a-zA-Z]+)/i);
+      if (payerMatch) {
+        const payer = findPlayer(payerMatch[1]);
+        if (payer) document.getElementById('wk-payer').value = payer.id;
+      }
+
+      // Remove metadata tail after '-' or 'paid by' when extracting player spots
+      const playersPart = raw
+        .replace(/(?:paid|booked|payer)\s*(?:by|:)?\s*[a-zA-Z]+/gi, '')
+        .replace(/\d+\s*courts?/gi, '')
+        .replace(/£\s*\d+(?:\.\d+)?(?:\s*(?:\/|per\s*court|each))?/gi, '')
+        .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '');
+
+      wkSpots = {};
+      let matched = 0;
+      for (const p of state.players) {
+        const re = new RegExp(`\\b${p.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b(?:\\s*(?:x|\\*|\\+)?\\s*(\\d+))?`, 'i');
+        const m = playersPart.match(re);
+        if (m) {
+          let count = 1;
+          if (m[1]) {
+            const fullToken = m[0];
+            count = fullToken.includes('+') ? 1 + parseInt(m[1], 10) : parseInt(m[1], 10);
+          }
+          wkSpots[p.id] = Math.max(1, count);
+          matched++;
+        }
+      }
+
+      renderNewWeekRows();
+      showToast(matched > 0 ? `Filled ${matched} player${matched === 1 ? '' : 's'} from quick text.` : 'No known player names matched.');
+    }
+
+    // =========================================================================
+    // MODALS (PAYMENT & CELL / SESSION DETAILS)
+    // =========================================================================
+    function openPayModal(playerId, suggestedAmount, presetDate) {
+      const p = state.players.find(x => x.id === playerId);
+      if (!p) return;
+      document.getElementById('pay-modal-title').textContent = `Record Payment — ${p.name}`;
+      document.getElementById('pay-player-id').value = p.id;
+      document.getElementById('pay-amount').value = suggestedAmount !== undefined && suggestedAmount !== '' ? suggestedAmount : '';
+      document.getElementById('pay-date').value = presetDate && /^\d{4}-\d{2}-\d{2}$/.test(presetDate) ? presetDate : todayISO();
+      document.getElementById('pay-note').value = '';
+      document.getElementById('pay-modal').classList.remove('hidden');
+      document.getElementById('pay-amount').focus();
+    }
+
+    function closePayModal() {
+      document.getElementById('pay-modal').classList.add('hidden');
+    }
+
+    function submitPayment() {
+      const playerId = document.getElementById('pay-player-id').value;
+      const amount = round2(parseFloat(document.getElementById('pay-amount').value));
+      const date = document.getElementById('pay-date').value || todayISO();
+      const note = (document.getElementById('pay-note').value || '').trim() || 'Payment received';
+
+      if (!playerId || Number.isNaN(amount) || amount === 0) {
+        showToast('Enter a valid payment amount.');
+        return;
+      }
+
+      const p = state.players.find(x => x.id === playerId);
+      state.payments.push({
+        id: makeId('pay'),
+        date,
+        playerId,
+        amount,
+        note
+      });
+
+      closePayModal();
+      saveState();
+      showToast(`Recorded ${fmtGBP(amount)} payment for ${p ? p.name : playerId}.`);
+    }
+
+    function closeCellModal() {
+      document.getElementById('cell-modal').classList.add('hidden');
+    }
+
+    function openSessionModal(sessionId) {
+      const s = state.sessions.find(x => x.id === sessionId);
+      if (!s) return;
+      const isSummary = s.id === 'historical_summary';
+      const totalSpots = getSessionTotalSpots(s);
+      const totalCost = getSessionTotalCost(s);
+      const perSpot = totalSpots > 0 ? totalCost / totalSpots : 0;
+      const payer = s.payerId ? state.players.find(p => p.id === s.payerId) : null;
+
+      document.getElementById('cell-modal-title').textContent = isSummary
+        ? (s.label || 'Previous 66 Weeks')
+        : `Week of ${formatShortDate(s.date)} (${s.date})`;
+      document.getElementById('cell-modal-sub').textContent = isSummary
+        ? `Historical summary • ${fmtGBP(totalCost)} total`
+        : `${s.courts} court${s.courts === 1 ? '' : 's'} • ${fmtGBP(totalCost)} total (${fmtGBP(perSpot)}/spot)${payer ? ` • Paid by ${payer.name}` : ''}`;
+
+      const attendees = state.players
+        .map(p => ({ name: p.name, spots: Number((s.attendance || {})[p.id]) || 0, charge: getPlayerSessionCharge(s, p.id) }))
+        .filter(x => x.spots > 0 || x.charge > 0);
+
+      document.getElementById('cell-modal-body').innerHTML = attendees.map(a => `
+        <div class="flex items-center justify-between py-1.5 px-2.5 bg-slate-50 rounded-lg">
+          <span class="font-semibold text-slate-800">${escapeHtml(a.name)}</span>
+          <span class="text-slate-600">${a.spots} spot${a.spots === 1 ? '' : 's'} • <strong>${fmtGBP(a.charge)}</strong></span>
+        </div>
+      `).join('') || '<div class="text-slate-400">No attendance recorded.</div>';
+
+      document.getElementById('cell-modal-actions').innerHTML = `
+        <button type="button" onclick="closeCellModal()" class="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">Close</button>
+        ${!isSummary ? `
+          <button type="button" onclick="deleteSession('${escapeHtml(s.id)}')" class="px-3.5 py-2 text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 rounded-xl cursor-pointer">
+            Delete Week
+          </button>
+        ` : ''}
+      `;
+
+      document.getElementById('cell-modal').classList.remove('hidden');
+    }
+
+    function deleteSession(sessionId) {
+      const s = state.sessions.find(x => x.id === sessionId);
+      if (!s) return;
+      state.sessions = state.sessions.filter(x => x.id !== sessionId);
+      state.payments = state.payments.filter(p => p.sessionId !== sessionId);
+      closeCellModal();
+      saveState();
+      showToast(`Deleted week ${formatShortDate(s.date)}.`);
+    }
+
+    function openPaymentCellModal(colKey, playerId) {
+      const cols = buildSheetColumns();
+      const col = cols.find(c => c.key === colKey);
+      const p = state.players.find(x => x.id === playerId);
+      if (!col || !p) return;
+
+      const pays = getPaymentsForCell(col, playerId);
+      if (pays.length === 0) {
+        const b = computeBalances().find(x => x.id === playerId);
+        const suggested = b && b.balance > 0.005 ? b.balance.toFixed(2) : '';
+        openPayModal(playerId, suggested, col.isSummary ? todayISO() : col.date);
+        return;
+      }
+
+      document.getElementById('cell-modal-title').textContent = `Payments — ${p.name}`;
+      document.getElementById('cell-modal-sub').textContent = formatShortDate(col.date, col.isSummary);
+
+      document.getElementById('cell-modal-body').innerHTML = pays.map(pay => `
+        <div class="flex items-center justify-between gap-2 py-2 px-3 bg-slate-50 rounded-xl border border-slate-200/70">
+          <div>
+            <div class="font-bold text-slate-900">${fmtGBP(pay.amount)}</div>
+            <div class="text-[11px] text-slate-500">${escapeHtml(pay.note || 'Payment')} • ${escapeHtml(pay.date)}</div>
+          </div>
+          <button type="button" onclick="deletePayment('${escapeHtml(pay.id)}')" class="px-2.5 py-1 text-[11px] font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-lg cursor-pointer">
+            Delete
+          </button>
+        </div>
+      `).join('');
+
+      const presetDate = col.isSummary ? todayISO() : col.date;
+      document.getElementById('cell-modal-actions').innerHTML = `
+        <button type="button" onclick="closeCellModal()" class="px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">Close</button>
+        <button type="button" onclick="closeCellModal(); openPayModal('${escapeHtml(playerId)}', '', '${escapeHtml(presetDate)}')" class="px-3.5 py-2 text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 rounded-xl cursor-pointer">
+          + Add Payment
+        </button>
+      `;
+
+      document.getElementById('cell-modal').classList.remove('hidden');
+    }
+
+    function deletePayment(paymentId) {
+      state.payments = state.payments.filter(p => p.id !== paymentId);
+      closeCellModal();
+      saveState();
+      showToast('Payment deleted.');
+    }
+
+    // =========================================================================
+    // TOOLS: PLAYERS, IMPORT / EXPORT, WHATSAPP SUMMARY, MUSE
+    // =========================================================================
+    function renderRosterPills() {
+      const el = document.getElementById('roster-pills');
+      el.innerHTML = state.players.map(p => `
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium">
+          ${escapeHtml(p.name)}
+          <button type="button" onclick="removePlayer('${escapeHtml(p.id)}')" class="text-slate-400 hover:text-rose-600 cursor-pointer ml-0.5" title="Remove ${escapeHtml(p.name)}">×</button>
+        </span>
+      `).join('');
+    }
+
+    function addPlayer(event) {
+      event.preventDefault();
+      const input = document.getElementById('new-player-name');
+      const name = (input.value || '').trim();
+      if (!name) return;
+      if (findPlayer(name)) {
+        showToast(`${name} is already on the roster.`);
+        return;
+      }
+      const p = findOrCreatePlayer(name);
+      input.value = '';
+      saveState();
+      showToast(`Added ${p.name} to the club roster.`);
+    }
+
+    function removePlayer(playerId) {
+      const p = state.players.find(x => x.id === playerId);
+      if (!p) return;
+      const hasHistory = state.sessions.some(s => (s.attendance && s.attendance[playerId]) || (s.customCharges && s.customCharges[playerId]))
+        || state.payments.some(pay => pay.playerId === playerId);
+      if (hasHistory && !confirm(`${p.name} has recorded attendance or payments. Remove ${p.name} from the roster anyway?`)) {
+        return;
+      }
+      state.players = state.players.filter(x => x.id !== playerId);
+      saveState();
+      showToast(`Removed ${p.name}.`);
+    }
+
+    function copyText(text, successMsg) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text)
+          .then(() => showToast(successMsg))
+          .catch(() => fallbackCopy(text, successMsg));
+      } else {
+        fallbackCopy(text, successMsg);
+      }
+    }
+
+    function fallbackCopy(text, successMsg) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg);
+      } catch {
+        showToast('Could not copy automatically — please copy manually.');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function copyWhatsAppSummary() {
+      const balances = computeBalances();
+      const debtors = balances.filter(b => b.balance > 0.005).sort((a, b) => b.balance - a.balance);
+      const creditors = balances.filter(b => b.balance < -0.005).sort((a, b) => a.balance - b.balance);
+
+      const lines = [`🏸 Badminton Club Balances (${formatShortDate(todayISO())})`, ''];
+      if (debtors.length === 0) {
+        lines.push('✅ Everyone is settled!');
+      } else {
+        lines.push('Outstanding:');
+        for (const p of debtors) {
+          lines.push(`• ${p.name}: ${fmtGBP(p.balance)}`);
+        }
+        const totalOwed = round2(debtors.reduce((s, b) => s + b.balance, 0));
+        lines.push('', `Total owed: ${fmtGBP(totalOwed)}`);
+      }
+      if (creditors.length > 0) {
+        lines.push('');
+        for (const c of creditors) {
+          lines.push(`In credit (${c.name}): ${fmtGBP(Math.abs(c.balance))}`);
+        }
+      }
+      copyText(lines.join('\n'), 'Copied balances summary to clipboard!');
+    }
+
+    function exportJSON() {
+      const payload = {
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        ...state
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `badminton-tracker-backup-${todayISO()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Exported JSON backup.');
+    }
+
+    function handleJSONUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!Array.isArray(parsed.players) || !Array.isArray(parsed.sessions) || !Array.isArray(parsed.payments)) {
+            throw new Error('Invalid backup structure');
+          }
+          state = {
+            players: parsed.players,
+            sessions: parsed.sessions,
+            payments: parsed.payments
+          };
+          saveState();
+          showToast(`Imported backup (${state.players.length} players, ${state.sessions.length} sessions).`);
+        } catch (err) {
+          showToast('Invalid JSON backup file.');
+        } finally {
+          event.target.value = '';
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function parseCSVText(text) {
+      const rows = [];
+      let row = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+          if (ch === '"' && text[i + 1] === '"') { cur += '"'; i++; }
+          else if (ch === '"') { inQuotes = false; }
+          else { cur += ch; }
+        } else {
+          if (ch === '"') { inQuotes = true; }
+          else if (ch === ',') { row.push(cur.trim()); cur = ''; }
+          else if (ch === '\n' || ch === '\r') {
+            if (ch === '\r' && text[i + 1] === '\n') i++;
+            row.push(cur.trim());
+            if (row.some(cell => cell !== '')) rows.push(row);
+            row = [];
+            cur = '';
+          } else { cur += ch; }
+        }
+      }
+      if (cur !== '' || row.length > 0) {
+        row.push(cur.trim());
+        if (row.some(cell => cell !== '')) rows.push(row);
+      }
+      return rows;
+    }
+
+    function parseFlexibleDate(str) {
+      const s = String(str || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      // DD/MM/YYYY or D/M/YY
+      const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+      if (dmy) {
+        let [, d, m, y] = dmy;
+        if (y.length === 2) y = `20${y}`;
+        return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+      }
+      const parsed = new Date(s);
+      if (!Number.isNaN(parsed.getTime()) && /\d/.test(s)) {
+        const pad = n => String(n).padStart(2, '0');
+        return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`;
+      }
+      return null;
+    }
+
+    function handleCSVUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const rows = parseCSVText(String(reader.result || ''));
+          if (rows.length < 2) throw new Error('CSV is too short');
+
+          // Locate the header row containing date columns
+          let headerIdx = -1;
+          let dateCols = [];
+          for (let r = 0; r < Math.min(rows.length, 10); r++) {
+            const found = [];
+            for (let c = 1; c < rows[r].length; c++) {
+              const iso = parseFlexibleDate(rows[r][c]);
+              if (iso) found.push({ col: c, date: iso });
+            }
+            if (found.length > dateCols.length) {
+              dateCols = found;
+              headerIdx = r;
+            }
+          }
+
+          if (headerIdx === -1 || dateCols.length === 0) {
+            throw new Error('No date columns found in CSV header');
+          }
+
+          // Optional cost row detection (row mentioning 'cost' or 'court')
+          const colCosts = {};
+          for (let r = 0; r < rows.length; r++) {
+            const first = (rows[r][0] || '').toLowerCase();
+            if (first.includes('cost') || first.includes('court')) {
+              for (const dc of dateCols) {
+                const val = parseFloat((rows[r][dc.col] || '').replace(/[£,]/g, ''));
+                if (!Number.isNaN(val) && val > 0) colCosts[dc.col] = val;
+              }
+            }
+          }
+
+          let inPaymentsSection = false;
+          const importedSessions = {};
+          let addedPayments = 0;
+
+          for (let r = headerIdx + 1; r < rows.length; r++) {
+            const firstRaw = rows[r][0] || '';
+            const firstLow = firstRaw.toLowerCase();
+            if (!firstRaw) continue;
+            if (firstLow.includes('payment') || firstLow.includes('paid') || firstLow.includes('cleared')) {
+              inPaymentsSection = true;
+              continue;
+            }
+            if (firstLow.startsWith('total') || firstLow.includes('cost') || firstLow.includes('balance') || firstLow.includes('court')) {
+              continue;
+            }
+
+            const player = findOrCreatePlayer(firstRaw);
+            if (!player) continue;
+
+            for (const dc of dateCols) {
+              const cell = (rows[r][dc.col] || '').trim();
+              if (!cell) continue;
+              const num = parseFloat(cell.replace(/[£,]/g, ''));
+              if (Number.isNaN(num) || num === 0) continue;
+
+              if (inPaymentsSection || cell.includes('£')) {
+                state.payments.push({
+                  id: makeId('csvpay'),
+                  date: dc.date,
+                  playerId: player.id,
+                  amount: round2(num),
+                  note: 'CSV import'
+                });
+                addedPayments++;
+              } else if (num > 0) {
+                if (!importedSessions[dc.date]) {
+                  const cost = colCosts[dc.col] || 10;
+                  importedSessions[dc.date] = {
+                    id: makeId('csvwk'),
+                    date: dc.date,
+                    courts: Math.max(1, Math.round(cost / 10)),
+                    costPerCourt: round2(cost / Math.max(1, Math.round(cost / 10))),
+                    totalCost: round2(cost),
+                    attendance: {}
+                  };
+                }
+                importedSessions[dc.date].attendance[player.id] = num;
+              }
+            }
+          }
+
+          const newSessions = Object.values(importedSessions);
+          state.sessions.push(...newSessions);
+          saveState();
+          showToast(`Imported ${newSessions.length} week${newSessions.length === 1 ? '' : 's'} & ${addedPayments} payment${addedPayments === 1 ? '' : 's'} from CSV.`);
+        } catch (err) {
+          showToast(`CSV import failed: ${err.message}`);
+        } finally {
+          event.target.value = '';
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function getMuseBaseUrl() {
+      const input = document.getElementById('muse-base-url');
+      let url = (input.value || '').trim();
+      if (!url && /^https?:/.test(window.location.protocol)) {
+        url = `${window.location.origin}${window.location.pathname}`;
+      }
+      return url.replace(/\?.*$/, '').replace(/#.*$/, '');
+    }
+
+    function buildMusePrompt(baseUrl) {
+      const roster = state.players.map(p => `${p.name} (id: ${p.id})`).join(', ');
+      return [
+        `You are my assistant for logging sessions and payments into my Badminton Club Tracker.`,
+        `Live tracker URL: ${baseUrl}`,
+        ``,
+        `Club roster: ${roster}`,
+        ``,
+        `1. LOGGING A BADMINTON SESSION`,
+        `When I tell you who played (and optionally courts, cost per court, and who paid for the courts), build and open a URL in this exact format:`,
+        `${baseUrl}?date=YYYY-MM-DD&courts=1&cpc=10&spots=bron:1,carolyn:1,sara:2&payer=sara`,
+        `- date: ISO date YYYY-MM-DD (use today's date if I don't specify one)`,
+        `- courts: number of courts booked (default 1)`,
+        `- cpc: cost per court in GBP (default 10)`,
+        `- spots: comma-separated player_id:spots pairs (1 = played, 2 = played + 1 guest, etc.)`,
+        `- payer: player_id of whoever paid for the courts (omit if not mentioned)`,
+        ``,
+        `2. LOGGING A STANDALONE PAYMENT`,
+        `When I tell you someone sent money or paid off their balance, build and open a URL in this exact format:`,
+        `${baseUrl}?date=YYYY-MM-DD&pay_player=bron&pay_amount=9.50&pay_note=Bank+transfer`,
+        `- date: ISO date YYYY-MM-DD (default today)`,
+        `- pay_player: player_id (or player name)`,
+        `- pay_amount: amount in GBP (number only, e.g. 9.50)`,
+        `- pay_note: short URL-encoded note (e.g. Bank+transfer or Cash)`,
+        ``,
+        `Always URL-encode query parameter values and confirm the exact summary after opening the link.`
+      ].join('\n');
+    }
+
+    function copyMusePrompt() {
+      const baseUrl = getMuseBaseUrl();
+      if (!baseUrl) {
+        showToast('Paste your live site URL first.');
+        return;
+      }
+      document.getElementById('muse-base-url').value = baseUrl;
+      safeSet(localStorage, 'badminton_muse_url', baseUrl);
+      copyText(buildMusePrompt(baseUrl), 'Copied ready-to-paste Muse prompt!');
+    }
+
+    // =========================================================================
+    // URL QUERY PARAMETER INGESTION (MUSE QUICK-ADD)
+    // =========================================================================
+    function handleUrlParams() {
+      const params = new URLSearchParams(window.location.search);
+      if (![...params.keys()].length) return;
+
+      const dateParam = params.get('date');
+      const date = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : todayISO();
+      let handled = false;
+      const notices = [];
+
+      // Mode 1: Log a session (?date=...&courts=...&cpc=...&spots=...&payer=...)
+      if (params.has('spots')) {
+        const courts = Math.max(1, parseFloat(params.get('courts')) || 1);
+        const cpc = Math.max(0, parseFloat(params.get('cpc')) || 10);
+        const totalCost = round2(courts * cpc);
+        const rawSpots = (params.get('spots') || '').trim();
+        const attendance = {};
+        let totalSpots = 0;
+
+        for (const token of rawSpots.split(',')) {
+          const item = token.trim();
+          if (!item) continue;
+          let rawPlayer = item;
+          let count = 1;
+          if (item.includes(':')) {
+            const [pPart, cPart] = item.split(':');
+            rawPlayer = pPart.trim();
+            count = Math.max(1, parseFloat(cPart) || 1);
+          } else {
+            const m = item.match(/^(.+?)\s*(?:x|\*)\s*(\d+)$/i);
+            if (m) {
+              rawPlayer = m[1].trim();
+              count = Math.max(1, parseInt(m[2], 10) || 1);
+            }
+          }
+          const player = findOrCreatePlayer(rawPlayer);
+          if (player) {
+            attendance[player.id] = (attendance[player.id] || 0) + count;
+            totalSpots += count;
+          }
+        }
+
+        if (totalSpots > 0) {
+          const payerParam = (params.get('payer') || '').trim();
+          const payer = payerParam ? findOrCreatePlayer(payerParam) : null;
+          const sessionId = makeId('wk');
+
+          state.sessions.push({
+            id: sessionId,
+            date,
+            courts,
+            costPerCourt: cpc,
+            totalCost,
+            payerId: payer ? payer.id : null,
+            attendance
+          });
+
+          if (payer && totalCost > 0) {
+            state.payments.push({
+              id: makeId('court'),
+              date,
+              playerId: payer.id,
+              amount: totalCost,
+              note: `Court booking (${courts} court${courts === 1 ? '' : 's'})`,
+              sessionId
+            });
+          }
+
+          // Optional inline cleared debts (&paid=bron:9.50,cath:10)
+          const paidParam = (params.get('paid') || '').trim();
+          if (paidParam) {
+            for (const token of paidParam.split(',')) {
+              const [pPart, aPart] = token.split(':');
+              if (!pPart || !aPart) continue;
+              const pl = findOrCreatePlayer(pPart.trim());
+              const amt = round2(parseFloat(aPart.replace(/£/g, '')));
+              if (pl && !Number.isNaN(amt) && amt !== 0) {
+                state.payments.push({
+                  id: makeId('pay'),
+                  date,
+                  playerId: pl.id,
+                  amount: amt,
+                  note: 'Debt cleared',
+                  sessionId
+                });
+              }
+            }
+          }
+
+          handled = true;
+          notices.push(`Logged session ${formatShortDate(date)} (${totalSpots} spots, ${fmtGBP(totalCost)}${payer ? `, paid by ${payer.name}` : ''})`);
+        }
+      }
+
+      // Mode 2: Log a standalone payment (?date=...&pay_player=...&pay_amount=...&pay_note=...)
+      if (params.has('pay_player') && params.has('pay_amount')) {
+        const rawPlayer = (params.get('pay_player') || '').trim();
+        const rawAmt = (params.get('pay_amount') || '').replace(/£/g, '').trim();
+        const amount = round2(parseFloat(rawAmt));
+        const note = (params.get('pay_note') || '').trim() || 'Payment received';
+
+        if (rawPlayer && !Number.isNaN(amount) && amount !== 0) {
+          const player = findOrCreatePlayer(rawPlayer);
+          if (player) {
+            state.payments.push({
+              id: makeId('pay'),
+              date,
+              playerId: player.id,
+              amount,
+              note
+            });
+            handled = true;
+            notices.push(`Recorded ${fmtGBP(amount)} payment from ${player.name}`);
+          }
+        }
+      }
+
+      if (handled) {
+        safeSet(localStorage, 'badminton_club_v2', JSON.stringify(state));
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+        showToast(notices.join(' • '));
+      }
+    }
+
+    // =========================================================================
+    // INITIALIZATION
+    // =========================================================================
+    function renderAll() {
+      renderOwes();
+      renderSheet();
+      renderPayerSelect();
+      renderNewWeekRows();
+      renderRosterPills();
+    }
+
+    function initApp() {
+      handleUrlParams();
+
+      const savedMuseUrl = safeGet(localStorage, 'badminton_muse_url');
+      const liveUrl = /^https?:/.test(window.location.protocol)
+        ? `${window.location.origin}${window.location.pathname}`
+        : '';
+      document.getElementById('muse-base-url').value = savedMuseUrl || liveUrl;
+
+      document.getElementById('wk-date').value = todayISO();
+      renderAll();
+    }
+
+    initApp();
+  </script>
+</body>
+</html>
