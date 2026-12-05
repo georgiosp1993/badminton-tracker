@@ -797,12 +797,16 @@
             <div class="col-span-4 sm:col-span-5 font-semibold text-slate-800 truncate pr-2">
               ${escapeHtml(p.name)}${balHint}
             </div>
-            <div class="col-span-4 sm:col-span-4 flex items-center justify-center gap-1.5">
-              <button type="button" onclick="adjustWkSpot('${escapeHtml(p.id)}', -1)" class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 font-bold cursor-pointer">−</button>
-              <button type="button" onclick="toggleWkSpot('${escapeHtml(p.id)}')" class="min-w-[34px] h-7 px-2 rounded-lg font-bold cursor-pointer transition ${spots > 0 ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}">
-                ${spots}
-              </button>
-              <button type="button" onclick="adjustWkSpot('${escapeHtml(p.id)}', 1)" class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 font-bold cursor-pointer">+</button>
+            <div class="col-span-4 sm:col-span-4 flex items-center justify-center gap-1">
+              ${[1, 2, 3].map(n => {
+                const active = spots === n;
+                const activeCls = n === 1
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : n === 2
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-violet-600 text-white border-violet-600';
+                return `<button type="button" onclick="setWkSpot('${escapeHtml(p.id)}', ${n})" class="w-8 h-7 rounded-lg border font-bold cursor-pointer transition ${active ? activeCls : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'}" title="${n === 1 ? 'Played (1 spot)' : `Played + ${n - 1} guest${n > 2 ? 's' : ''} (${n} spots)`}">${n}</button>`;
+              }).join('')}
             </div>
             <div class="col-span-4 sm:col-span-3 flex justify-end">
               <input
@@ -822,14 +826,8 @@
       updateNewWeekSplit();
     }
 
-    function toggleWkSpot(playerId) {
-      wkSpots[playerId] = (Number(wkSpots[playerId]) || 0) > 0 ? 0 : 1;
-      renderNewWeekRows();
-    }
-
-    function adjustWkSpot(playerId, delta) {
-      const next = Math.max(0, (Number(wkSpots[playerId]) || 0) + delta);
-      wkSpots[playerId] = next;
+    function setWkSpot(playerId, count) {
+      wkSpots[playerId] = (Number(wkSpots[playerId]) || 0) === count ? 0 : count;
       renderNewWeekRows();
     }
 
@@ -1422,29 +1420,36 @@
     function buildMusePrompt(baseUrl) {
       const roster = state.players.map(p => `${p.name} (id: ${p.id})`).join(', ');
       return [
-        `You are my assistant for logging sessions and payments into my Badminton Club Tracker.`,
+        `You are my Badminton Club assistant. You track my court bookings from email, check in with me right after each session to see who played, and log sessions and payments into my Badminton Club Tracker.`,
         `Live tracker URL: ${baseUrl}`,
         ``,
         `Club roster: ${roster}`,
         ``,
-        `1. LOGGING A BADMINTON SESSION`,
-        `When I tell you who played (and optionally courts, cost per court, and who paid for the courts), build and open a URL in this exact format:`,
-        `${baseUrl}?date=YYYY-MM-DD&courts=1&cpc=10&spots=bron:1,carolyn:1,sara:2&payer=sara`,
-        `- date: ISO date YYYY-MM-DD (use today's date if I don't specify one)`,
-        `- courts: number of courts booked (default 1)`,
-        `- cpc: cost per court in GBP (default 10)`,
-        `- spots: comma-separated player_id:spots pairs (1 = played, 2 = played + 1 guest, etc.)`,
-        `- payer: player_id of whoever paid for the courts (omit if not mentioned)`,
+        `1. AUTO-DETECT BOOKINGS FROM EMAIL & SEND POST-SESSION CHECK-IN`,
+        `- Watch my email for badminton court booking confirmations.`,
+        `- From each booking confirmation email, extract:`,
+        `  • Session date (YYYY-MM-DD) and end time`,
+        `  • Number of courts booked (default 1)`,
+        `  • Cost per court in GBP (default 10; if only total cost is shown, divide by number of courts)`,
+        `  • Who paid/booked the court (default sara if booked by Sara / standard club booking, or match from the email)`,
+        `- After each booked session finishes (e.g. ~15 minutes after the booked end time), send me a check-in message with:`,
+        `  a) The detected booking summary (date, courts, cost/court, payer) so I can correct it if needed.`,
+        `  b) A checklist of the full club roster (${state.players.map(p => p.name).join(', ')}) where I can tick who attended AND optionally mark 2 or 3 for anyone who brought 1 or 2 guests (e.g. ticking names for 1 spot, or noting "Sara 2" / "Cath 3" / selecting 1, 2, or 3 spots).`,
+        `  c) Also include a 1-tap pre-filled tracker link in case I'd rather tap 1/2/3 directly in the app:`,
+        `     ${baseUrl}?date=YYYY-MM-DD&courts=1&cpc=10&payer=sara`,
         ``,
-        `2. LOGGING A STANDALONE PAYMENT`,
-        `When I tell you someone sent money or paid off their balance, build and open a URL in this exact format:`,
-        `${baseUrl}?date=YYYY-MM-DD&pay_player=bron&pay_amount=9.50&pay_note=Bank+transfer`,
-        `- date: ISO date YYYY-MM-DD (default today)`,
-        `- pay_player: player_id (or player name)`,
-        `- pay_amount: amount in GBP (number only, e.g. 9.50)`,
-        `- pay_note: short URL-encoded note (e.g. Bank+transfer or Cash)`,
+        `2. LOGGING THE SESSION AFTER I REPLY`,
+        `- Once I reply with who attended (and any 2 or 3 spot counts, or any edits to courts/cost/payer), build and give/open the auto-log URL:`,
+        `  ${baseUrl}?date=YYYY-MM-DD&courts=1&cpc=10&spots=bron:1,carolyn:1,sara:2,cath:3&payer=sara`,
+        `- spots format: comma-separated player_id:spots pairs (1 = played, 2 = played + 1 guest, 3 = played + 2 guests).`,
+        `- Confirm the breakdown (total spots, cost per spot, and who was logged).`,
         ``,
-        `Always URL-encode query parameter values and confirm the exact summary after opening the link.`
+        `3. LOGGING A STANDALONE PAYMENT`,
+        `- Whenever I tell you someone sent money or paid off their balance (or if you spot a bank transfer / payment confirmation from a player when I ask), build and give/open:`,
+        `  ${baseUrl}?date=YYYY-MM-DD&pay_player=bron&pay_amount=9.50&pay_note=Bank+transfer`,
+        `- Parameters: date (YYYY-MM-DD, default today), pay_player (player_id or name), pay_amount (GBP number only), pay_note (URL-encoded short note).`,
+        ``,
+        `Always URL-encode query parameter values. The tracker saves immediately on open and clears the URL parameters so refreshing won't duplicate entries.`
       ].join('\n');
     }
 
@@ -1460,18 +1465,19 @@
     }
 
     // =========================================================================
-    // URL QUERY PARAMETER INGESTION (MUSE QUICK-ADD)
+    // URL QUERY PARAMETER INGESTION (MUSE QUICK-ADD & PREFILL)
     // =========================================================================
     function handleUrlParams() {
       const params = new URLSearchParams(window.location.search);
-      if (![...params.keys()].length) return;
+      if (![...params.keys()].length) return null;
 
       const dateParam = params.get('date');
       const date = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : todayISO();
       let handled = false;
+      let prefill = null;
       const notices = [];
 
-      // Mode 1: Log a session (?date=...&courts=...&cpc=...&spots=...&payer=...)
+      // Mode 1: Auto-log a session (?date=...&courts=...&cpc=...&spots=...&payer=...)
       if (params.has('spots')) {
         const courts = Math.max(1, parseFloat(params.get('courts')) || 1);
         const cpc = Math.max(0, parseFloat(params.get('cpc')) || 10);
@@ -1555,7 +1561,7 @@
         }
       }
 
-      // Mode 2: Log a standalone payment (?date=...&pay_player=...&pay_amount=...&pay_note=...)
+      // Mode 2: Auto-log a standalone payment (?date=...&pay_player=...&pay_amount=...&pay_note=...)
       if (params.has('pay_player') && params.has('pay_amount')) {
         const rawPlayer = (params.get('pay_player') || '').trim();
         const rawAmt = (params.get('pay_amount') || '').replace(/£/g, '').trim();
@@ -1578,6 +1584,22 @@
         }
       }
 
+      // Mode 3: Pre-fill Add Week checklist (?date=...&courts=...&cpc=...&payer=... without spots)
+      if (!handled && (params.has('date') || params.has('courts') || params.has('cpc') || params.has('payer') || params.has('prefill'))) {
+        const payerParam = (params.get('payer') || '').trim();
+        const payer = payerParam ? findOrCreatePlayer(payerParam) : null;
+        prefill = {
+          date,
+          courts: Math.max(1, parseFloat(params.get('courts')) || 1),
+          cpc: Math.max(0, parseFloat(params.get('cpc')) || 10),
+          payerId: payer ? payer.id : ''
+        };
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+        return prefill;
+      }
+
       if (handled) {
         safeSet(localStorage, 'badminton_club_v2', JSON.stringify(state));
         if (window.history && window.history.replaceState) {
@@ -1585,6 +1607,7 @@
         }
         showToast(notices.join(' • '));
       }
+      return null;
     }
 
     // =========================================================================
@@ -1599,7 +1622,7 @@
     }
 
     function initApp() {
-      handleUrlParams();
+      const prefill = handleUrlParams();
 
       const savedMuseUrl = safeGet(localStorage, 'badminton_muse_url');
       const liveUrl = /^https?:/.test(window.location.protocol)
@@ -1607,8 +1630,17 @@
         : '';
       document.getElementById('muse-base-url').value = savedMuseUrl || liveUrl;
 
-      document.getElementById('wk-date').value = todayISO();
+      document.getElementById('wk-date').value = prefill ? prefill.date : todayISO();
       renderAll();
+
+      if (prefill) {
+        document.getElementById('wk-courts').value = String(prefill.courts);
+        document.getElementById('wk-cpc').value = String(prefill.cpc);
+        if (prefill.payerId) document.getElementById('wk-payer').value = prefill.payerId;
+        updateNewWeekSplit();
+        setTab('add');
+        showToast(`Ready for ${formatShortDate(prefill.date)} — tap 1, 2, or 3 for each player and save.`);
+      }
     }
 
     initApp();
