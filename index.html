@@ -31,6 +31,7 @@
         <p class="text-xs text-slate-500 mt-0.5">Simple club tracker • Balances, weekly sheet &amp; quick week entry</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <span id="sync-badge" class="hidden px-2.5 py-1.5 text-[11px] font-semibold rounded-xl border"></span>
         <button type="button" onclick="copyWhatsAppSummary()" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 transition cursor-pointer">
           📋 Copy Balances
         </button>
@@ -82,6 +83,18 @@
           <button type="submit" class="px-3.5 py-1.5 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-800 cursor-pointer">Add</button>
         </form>
         <div id="roster-pills" class="flex flex-wrap gap-1.5 pt-1"></div>
+      </div>
+
+      <!-- Google Sheets Cloud Sync -->
+      <div class="pt-3 border-t border-slate-100 space-y-2">
+        <div class="text-xs font-semibold text-slate-600">☁️ Google Sheet Cloud Sync</div>
+        <p class="text-xs text-slate-500">Connect your Google Apps Script Web App URL so all devices &amp; browsers sync directly with your Google Sheet.</p>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input type="text" id="cloud-sync-url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 px-3 py-1.5 text-xs font-mono border border-slate-300 rounded-lg" />
+          <button type="button" onclick="saveCloudSyncUrl()" class="px-3.5 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 cursor-pointer shrink-0">
+            Save &amp; Sync
+          </button>
+        </div>
       </div>
 
       <!-- Muse URL Setup -->
@@ -315,8 +328,32 @@
       ]
     };
 
+    // Paste your deployed Google Apps Script Web App URL here to enable zero-setup cloud sync for all devices
+    const DEFAULT_CLOUD_SYNC_URL = '';
+
     function safeGet(store, key) { try { return store.getItem(key); } catch { return null; } }
     function safeSet(store, key, val) { try { store.setItem(key, val); } catch {} }
+
+    function getCloudSyncUrl() {
+      return (safeGet(localStorage, 'badminton_cloud_sync_url') || DEFAULT_CLOUD_SYNC_URL || '').trim();
+    }
+
+    function setSyncBadge(status, label) {
+      const el = document.getElementById('sync-badge');
+      if (!el) return;
+      if (!status) {
+        el.classList.add('hidden');
+        return;
+      }
+      el.classList.remove('hidden');
+      const styles = {
+        syncing: 'px-2.5 py-1.5 text-[11px] font-semibold rounded-xl border bg-amber-50 text-amber-700 border-amber-200',
+        synced: 'px-2.5 py-1.5 text-[11px] font-semibold rounded-xl border bg-emerald-50 text-emerald-700 border-emerald-200',
+        error: 'px-2.5 py-1.5 text-[11px] font-semibold rounded-xl border bg-rose-50 text-rose-700 border-rose-200'
+      };
+      el.className = styles[status] || styles.synced;
+      el.textContent = label;
+    }
 
     let state = (() => {
       try {
@@ -339,9 +376,78 @@
       toastTimer = setTimeout(() => el.classList.add('hidden'), 3000);
     }
 
+    async function loadFromCloud() {
+      const url = getCloudSyncUrl();
+      if (!url) {
+        setSyncBadge(null, '');
+        return false;
+      }
+      setSyncBadge('syncing', '☁️ Syncing…');
+      try {
+        const sep = url.includes('?') ? '&' : '?';
+        const res = await fetch(`${url}${sep}action=get&_=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data && data.state && Array.isArray(data.state.players) && Array.isArray(data.state.sessions) && Array.isArray(data.state.payments)) {
+          state = data.state;
+          safeSet(localStorage, 'badminton_club_v2', JSON.stringify(state));
+          setSyncBadge('synced', '☁️ Sheet Synced');
+          return true;
+        }
+        if (data && data.empty) {
+          // First-time setup: seed the Google Sheet with current state
+          await pushToCloud();
+          return true;
+        }
+        throw new Error('Unexpected cloud response');
+      } catch (err) {
+        setSyncBadge('error', '⚠️ Local Only');
+        return false;
+      }
+    }
+
+    async function pushToCloud() {
+      const url = getCloudSyncUrl();
+      if (!url) return false;
+      setSyncBadge('syncing', '☁️ Saving…');
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ state })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data && data.ok) {
+          setSyncBadge('synced', '☁️ Sheet Synced');
+          return true;
+        }
+        throw new Error((data && data.error) || 'Save failed');
+      } catch (err) {
+        setSyncBadge('error', '⚠️ Sync Failed');
+        showToast('Saved locally, but cloud sync failed. Check your Google Script URL.');
+        return false;
+      }
+    }
+
+    async function saveCloudSyncUrl() {
+      const input = document.getElementById('cloud-sync-url');
+      const url = (input.value || '').trim();
+      safeSet(localStorage, 'badminton_cloud_sync_url', url);
+      if (!url) {
+        setSyncBadge(null, '');
+        showToast('Cloud sync disconnected (using local browser storage).');
+        return;
+      }
+      const ok = await loadFromCloud();
+      renderAll();
+      showToast(ok ? 'Connected & synced with your Google Sheet!' : 'Could not connect — check the Web App URL and "Anyone" access.');
+    }
+
     function saveState() {
       safeSet(localStorage, 'badminton_club_v2', JSON.stringify(state));
       renderAll();
+      pushToCloud();
     }
 
     function escapeHtml(str) {
@@ -1606,6 +1712,7 @@
           window.history.replaceState({}, '', window.location.pathname);
         }
         showToast(notices.join(' • '));
+        pushToCloud();
       }
       return null;
     }
@@ -1621,16 +1728,27 @@
       renderRosterPills();
     }
 
-    function initApp() {
-      const prefill = handleUrlParams();
-
+    async function initApp() {
       const savedMuseUrl = safeGet(localStorage, 'badminton_muse_url');
       const liveUrl = /^https?:/.test(window.location.protocol)
         ? `${window.location.origin}${window.location.pathname}`
         : '';
       document.getElementById('muse-base-url').value = savedMuseUrl || liveUrl;
+      document.getElementById('cloud-sync-url').value = getCloudSyncUrl();
+      document.getElementById('wk-date').value = todayISO();
 
-      document.getElementById('wk-date').value = prefill ? prefill.date : todayISO();
+      // Render immediately from cache so the page feels instant
+      renderAll();
+
+      // Fetch latest state from Google Sheet BEFORE applying any Muse URL params
+      if (getCloudSyncUrl()) {
+        await loadFromCloud();
+      }
+
+      const prefill = handleUrlParams();
+      if (prefill) {
+        document.getElementById('wk-date').value = prefill.date;
+      }
       renderAll();
 
       if (prefill) {
