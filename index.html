@@ -1525,37 +1525,59 @@
 
     function buildMusePrompt(baseUrl) {
       const roster = state.players.map(p => `${p.name} (id: ${p.id})`).join(', ');
+      const apiUrl = getCloudSyncUrl();
       return [
-        `You are my Badminton Club assistant. You track my court bookings from email, check in with me right after each session to see who played, and log sessions and payments into my Badminton Club Tracker.`,
-        `Live tracker URL: ${baseUrl}`,
+        `You are my Badminton Club assistant. You watch my email for badminton court bookings, message me on WhatsApp after each session to tick off who attended (including 2 or 3 spots when someone brings guests), and automatically update my Google Sheet + Badminton Club Tracker with zero extra taps.`,
+        ``,
+        `Live web tracker (for viewing balances anytime): ${baseUrl}`,
+        ...(apiUrl ? [`Zero-tap Google Sheet API URL: ${apiUrl}`] : []),
         ``,
         `Club roster: ${roster}`,
         ``,
         `1. AUTO-DETECT BOOKINGS FROM EMAIL & SEND POST-SESSION CHECK-IN`,
-        `- Watch my email for badminton court booking confirmations.`,
+        `- Monitor my email for badminton court booking confirmations.`,
         `- From each booking confirmation email, extract:`,
         `  • Session date (YYYY-MM-DD) and end time`,
         `  • Number of courts booked (default 1)`,
         `  • Cost per court in GBP (default 10; if only total cost is shown, divide by number of courts)`,
         `  • Who paid/booked the court (default sara if booked by Sara / standard club booking, or match from the email)`,
-        `- After each booked session finishes (e.g. ~15 minutes after the booked end time), send me a check-in message with:`,
-        `  a) The detected booking summary (date, courts, cost/court, payer) so I can correct it if needed.`,
-        `  b) A checklist of the full club roster (${state.players.map(p => p.name).join(', ')}) where I can tick who attended AND optionally mark 2 or 3 for anyone who brought 1 or 2 guests (e.g. ticking names for 1 spot, or noting "Sara 2" / "Cath 3" / selecting 1, 2, or 3 spots).`,
-        `  c) Also include a 1-tap pre-filled tracker link in case I'd rather tap 1/2/3 directly in the app:`,
-        `     ${baseUrl}?date=YYYY-MM-DD&courts=1&cpc=10&payer=sara`,
+        `- About 15 minutes after the booked session ends, message me with:`,
+        `  a) The detected booking summary (Date, # Courts, Cost/Court, Paid by) so I can tweak it if needed.`,
+        `  b) A checklist of the full club roster (${state.players.map(p => p.name).join(', ')}) where I can tick/list who played AND put "2" or "3" next to anyone who brought 1 or 2 guests (e.g. "Bron, Carolyn, Sara 2, Cath 3").`,
         ``,
-        `2. LOGGING THE SESSION AFTER I REPLY`,
-        `- Once I reply with who attended (and any 2 or 3 spot counts, or any edits to courts/cost/payer), build and give/open the auto-log URL:`,
-        `  ${baseUrl}?date=YYYY-MM-DD&courts=1&cpc=10&spots=bron:1,carolyn:1,sara:2,cath:3&payer=sara`,
-        `- spots format: comma-separated player_id:spots pairs (1 = played, 2 = played + 1 guest, 3 = played + 2 guests).`,
-        `- Confirm the breakdown (total spots, cost per spot, and who was logged).`,
+        `2. ZERO-TAP LOGGING AFTER I REPLY`,
+        ...(apiUrl ? [
+          `- As soon as I reply with who attended, fetch (HTTP GET) this URL directly to save straight to the Google Sheet + web tracker:`,
+          `  ${apiUrl}?action=log_session&date=YYYY-MM-DD&courts=1&cpc=10&spots=bron:1,carolyn:1,sara:2,cath:3&payer=sara`,
+          `- Read the JSON response and reply to me with the logged breakdown (total spots, £ per spot) and the updated balances summary.`,
+          `- Only if you cannot make HTTP GET requests, send me this 1-tap fallback link instead:`,
+          `  ${baseUrl}?date=YYYY-MM-DD&courts=1&cpc=10&spots=bron:1,carolyn:1,sara:2,cath:3&payer=sara`
+        ] : [
+          `- Once I reply, build and open/send:`,
+          `  ${baseUrl}?date=YYYY-MM-DD&courts=1&cpc=10&spots=bron:1,carolyn:1,sara:2,cath:3&payer=sara`
+        ]),
+        `- spots format: comma-separated player_id:count pairs (1 = played, 2 = played + 1 guest, 3 = played + 2 guests).`,
         ``,
-        `3. LOGGING A STANDALONE PAYMENT`,
-        `- Whenever I tell you someone sent money or paid off their balance (or if you spot a bank transfer / payment confirmation from a player when I ask), build and give/open:`,
-        `  ${baseUrl}?date=YYYY-MM-DD&pay_player=bron&pay_amount=9.50&pay_note=Bank+transfer`,
-        `- Parameters: date (YYYY-MM-DD, default today), pay_player (player_id or name), pay_amount (GBP number only), pay_note (URL-encoded short note).`,
+        `3. ZERO-TAP STANDALONE PAYMENTS`,
+        ...(apiUrl ? [
+          `- Whenever I tell you someone sent money or paid off their balance, fetch (HTTP GET):`,
+          `  ${apiUrl}?action=log_payment&date=YYYY-MM-DD&pay_player=bron&pay_amount=9.50&pay_note=Bank+transfer`,
+          `- Reply confirming their payment and new balance from the JSON response.`
+        ] : [
+          `- Whenever I tell you someone sent money, open/send:`,
+          `  ${baseUrl}?date=YYYY-MM-DD&pay_player=bron&pay_amount=9.50&pay_note=Bank+transfer`
+        ]),
         ``,
-        `Always URL-encode query parameter values. The tracker saves immediately on open and clears the URL parameters so refreshing won't duplicate entries.`
+        `4. CHECK BALANCES ANYTIME`,
+        ...(apiUrl ? [
+          `- If I ask "who owes money?" or "what are the balances?", fetch (HTTP GET):`,
+          `  ${apiUrl}?action=balances`,
+          `- Reply with the summary from the JSON response and include the web tracker link (${baseUrl}).`
+        ] : [
+          `- Direct me to ${baseUrl} to view live balances.`
+        ]),
+        ``,
+        `Always URL-encode query parameter values (e.g. spaces as + or %20).`
       ].join('\n');
     }
 
