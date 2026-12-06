@@ -285,7 +285,6 @@
         { id: 'carolyn', name: 'Carolyn' },
         { id: 'cath', name: 'Cath' },
         { id: 'eileen', name: 'Eileen' },
-        { id: 'helen', name: 'Helen' },
         { id: 'ingrid', name: 'Ingrid' },
         { id: 'karen', name: 'Karen' },
         { id: 'liz', name: 'Liz' },
@@ -296,35 +295,27 @@
       sessions: [
         {
           id: 'historical_summary',
-          date: '2026-10-12',
-          label: 'Previous 66 Weeks',
+          date: '2026-11-27',
+          label: 'Opening (27 Nov)',
           courts: 1,
           costPerCourt: 10,
-          totalCost: 777.50,
+          totalCost: 32.07,
           customCharges: {
-            bron: 88.38, carolyn: 148.71, cath: 102.48, eileen: 35.67,
-            helen: 0.00, ingrid: 59.81, karen: 74.29, liz: 29.91,
-            martin: 25.33, sara: 106.21, shauna: 106.71
+            bron: 10.30, carolyn: 0.00, cath: 12.30, eileen: 0.00,
+            ingrid: 0.00, karen: 2.50, liz: 4.47, martin: 2.50,
+            sara: 0.00, shauna: 0.00
           },
           attendance: {
-            bron: 36, carolyn: 62, cath: 42, eileen: 15,
-            helen: 0, ingrid: 25, karen: 31, liz: 12,
-            martin: 10, sara: 44, shauna: 45
+            bron: 0, carolyn: 0, cath: 0, eileen: 0,
+            ingrid: 0, karen: 0, liz: 0, martin: 0,
+            sara: 0, shauna: 0
           }
         }
       ],
       payments: [
-        { id: 'init_bron', date: 'Imported', playerId: 'bron', amount: 78.88, note: 'Sheet Total Paid' },
-        { id: 'init_carolyn', date: 'Imported', playerId: 'carolyn', amount: 145.36, note: 'Sheet Total Paid' },
-        { id: 'init_cath', date: 'Imported', playerId: 'cath', amount: 86.03, note: 'Sheet Total Paid' },
-        { id: 'init_eileen', date: 'Imported', playerId: 'eileen', amount: 28.67, note: 'Sheet Total Paid' },
-        { id: 'init_helen', date: 'Imported', playerId: 'helen', amount: -2.67, note: 'Sheet Opening Balance' },
-        { id: 'init_ingrid', date: 'Imported', playerId: 'ingrid', amount: 59.81, note: 'Sheet Total Paid' },
-        { id: 'init_karen', date: 'Imported', playerId: 'karen', amount: 71.79, note: 'Sheet Total Paid' },
-        { id: 'init_liz', date: 'Imported', playerId: 'liz', amount: 19.91, note: 'Sheet Total Paid' },
-        { id: 'init_martin', date: 'Imported', playerId: 'martin', amount: 20.33, note: 'Sheet Total Paid' },
-        { id: 'init_sara', date: 'Imported', playerId: 'sara', amount: 530.00, note: 'Sheet Total Paid (Court Bookings)' },
-        { id: 'init_shauna', date: 'Imported', playerId: 'shauna', amount: 97.71, note: 'Sheet Total Paid' }
+        { id: 'open_carolyn', date: 'Opening', playerId: 'carolyn', amount: 22.82, note: 'Opening credit (27 Nov)' },
+        { id: 'open_sara', date: 'Opening', playerId: 'sara', amount: 8.88, note: 'Opening balance (27 Nov)' },
+        { id: 'open_shauna', date: 'Opening', playerId: 'shauna', amount: 0.37, note: 'Opening credit (27 Nov)' }
       ]
     };
 
@@ -455,7 +446,7 @@
     }
 
     function formatShortDate(dateStr, isSummary) {
-      if (isSummary) return 'Prior 66 wks';
+      if (isSummary) return 'Opening (27 Nov)';
       if (dateStr === 'Imported' || dateStr === 'Opening') return dateStr;
       if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
         const [y, m, d] = dateStr.split('-').map(Number);
@@ -1759,12 +1750,35 @@
       document.getElementById('cloud-sync-url').value = getCloudSyncUrl();
       document.getElementById('wk-date').value = todayISO();
 
+      const initParams = new URLSearchParams(window.location.search);
+      const forceReset = initParams.get('reset') === '1';
+
+      if (forceReset) {
+        state = structuredClone(DEFAULT_STATE);
+        safeSet(localStorage, 'badminton_club_v2', JSON.stringify(state));
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+        renderAll();
+        await pushToCloud();
+        showToast('Updated to 27 Nov opening balances & synced to Google Sheet!');
+        return;
+      }
+
       // Render immediately from cache so the page feels instant
       renderAll();
 
       // Fetch latest state from Google Sheet BEFORE applying any Muse URL params
       if (getCloudSyncUrl()) {
         await loadFromCloud();
+      }
+
+      // Auto-upgrade old 2026-10-12 opening seed (if no new weeks logged yet) to 27 Nov balances
+      if (state.sessions.length === 1 && state.sessions[0].id === 'historical_summary' && state.sessions[0].date === '2026-10-12') {
+        state = structuredClone(DEFAULT_STATE);
+        safeSet(localStorage, 'badminton_club_v2', JSON.stringify(state));
+        await pushToCloud();
+        showToast('Updated to 27 Nov opening balances & synced to Google Sheet!');
       }
 
       const prefill = handleUrlParams();
