@@ -1,14 +1,10 @@
 /**
  * Badminton Club Tracker — Google Sheets Cloud Sync + Zero-Tap Muse API
+ * Syncs DIRECTLY into Sheet1 (preserving all existing formulas & pre-27/11/26 history)
+ * AND maintains Tracker Balances / Tracker Weekly Sheet companion tabs.
  *
- * Attach to your EXISTING Google Sheet (Extensions -> Apps Script).
- * Updating an existing deployment without changing your /exec URL:
+ * How to update your existing Apps Script without changing your /exec URL:
  *   Save -> Deploy -> Manage deployments -> Edit (pencil) -> Version: New version -> Deploy
- *
- * Never touches your existing tabs. Manages 3 dedicated tabs:
- *   - _TrackerData          (hidden JSON store synced with the web app)
- *   - Tracker Balances      (auto-updated live balances summary)
- *   - Tracker Weekly Sheet  (auto-updated attendance & payments matrix)
  *
  * Zero-tap Muse API endpoints (HTTP GET):
  *   - ?action=balances
@@ -16,10 +12,28 @@
  *   - ?action=log_payment&date=YYYY-MM-DD&pay_player=bron&pay_amount=9.50&pay_note=Bank+transfer
  */
 
+const MAIN_SHEET_NAME = 'Sheet1';
 const DATA_TAB = '_TrackerData';
 const BALANCES_TAB = 'Tracker Balances';
 const WEEKLY_TAB = 'Tracker Weekly Sheet';
 const CHUNK_SIZE = 40000;
+const OPENING_DATE = '2026-11-27';
+const RECONCILE_MARKER = 'Synced 27/11/26';
+
+// Target Sheet1 Balance (Col D) as of 27/11/26 (negative = owes, positive = in credit)
+const OPENING_SHEET1_BALANCES = {
+  bron: -10.30,
+  carolyn: 22.82,
+  cath: -12.30,
+  eileen: 0.00,
+  helen: 0.00,
+  ingrid: 0.00,
+  karen: -2.50,
+  liz: -4.47,
+  martin: -2.50,
+  sara: 8.88,
+  shauna: 0.37
+};
 
 const DEFAULT_STATE = {
   players: [
@@ -37,7 +51,7 @@ const DEFAULT_STATE = {
   sessions: [
     {
       id: 'historical_summary',
-      date: '2026-11-27',
+      date: OPENING_DATE,
       label: 'Opening (27 Nov)',
       courts: 1,
       costPerCourt: 10,
@@ -205,13 +219,192 @@ function formatBalancesSummary(balances) {
   return lines.join('\n');
 }
 
+// =========================================================================
+// SHEET1 DIRECT SYNC (Reconciles 27/11/26 + writes post-27/11/26 weeks/payments)
+// =========================================================================
+function cellValueToISO(val, tz) {
+  if (!val) return null;
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    if (typeof Utilities !== 'undefined' && Utilities.formatDate) {
+      return Utilities.formatDate(val, tz || 'Europe/London', 'yyyy-MM-dd');
+    }
+    const pad = n => String(n).padStart(2, '0');
+    return val.getFullYear() + '-' + pad(val.getMonth() + 1) + '-' + pad(val.getDate());
+  }
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+  if (dmy) {
+    let y = dmy[3];
+    if (y.length === 2) y = '20' + y;
+    return y + '-' + dmy[2].padStart(2, '0') + '-' + dmy[1].padStart(2, '0');
+  }
+  return null;
+}
+
+function getMainSheet(ss) {
+  const byName = ss.getSheetByName(MAIN_SHEET_NAME);
+  if (byName) return byName;
+  const sheets = ss.getSheets ? ss.getSheets() : [];
+  for (let i = 0; i < sheets.length; i++) {
+    const n = sheets[i].getName();
+    if (n !== DATA_TAB && n !== BALANCES_TAB && n !== WEEKLY_TAB) return sheets[i];
+  }
+  return null;
+}
+
+function parseSheet1Structure(sheet, tz) {
+  const lastCol = Math.max(sheet.getLastColumn(), 5);
+  const lastRow = Math.max(sheet.getLastRow(), 36);
+  const colA = sheet.getRange(1, 1, lastRow, 1).getValues().map(r => String(r[0] || '').trim());
+  const row1 = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+
+  // Find Payment tracking header row (Row 25 in Sheet1)
+  let payHeaderRow = -1;
+  for (let r = 0; r < colA.length; r++) {
+    if (colA[r].toLowerCase().indexOf('payment') !== -1) {
+      payHeaderRow = r + 1;
+      break;
+    }
+  }
+  if (payHeaderRow === -1) payHeaderRow = 25;
+
+  // Map player ids to Attendance rows (rows 10..payHeaderRow-1) & Payment rows (payHeaderRow+1..lastRow)
+  const attRows = {};
+  const payRows = {};
+  for (let r = 10; r < payHeaderRow; r++) {
+    const name = colA[r - 1];
+    if (name) attRows[slugifyName(name)] = r;
+  }
+  for (let r = payHeaderRow + 1; r <= lastRow; r++) {
+    const name = colA[r - 1];
+    if (name) payRows[slugifyName(name)] = r;
+  }
+
+  // Map YYYY-MM-DD -> 1-based column index from Row 1 (starting at Col E = 5)
+  const dateCols = {};
+  const orderedDateCols = [];
+  for (let c = 5; c <= lastCol; c++) {
+    const iso = cellValueToISO(row1[c - 1], tz);
+    if (iso) {
+      dateCols[iso] = c;
+      orderedDateCols.push({ date: iso, col: c });
+    }
+  }
+  orderedDateCols.sort((a, b) => a.date.localeCompare(b.date));
+
+  return { attRows: attRows, payRows: payRows, dateCols: dateCols, orderedDateCols: orderedDateCols, lastCol: lastCol };
+}
+
+function findDateColForEntry(info, isoDate, allowNearestFallback) {
+  if (info.dateCols[isoDate]) return info.dateCols[isoDate];
+  if (!allowNearestFallback) return null;
+  // Find latest existing date column <= isoDate and > OPENING_DATE
+  let best = null;
+  for (let i = 0; i < info.orderedDateCols.length; i++) {
+    const item = info.orderedDateCols[i];
+    if (item.date > OPENING_DATE && item.date <= isoDate) best = item.col;
+  }
+  if (best) return best;
+  // Otherwise first date column > OPENING_DATE
+  for (let i = 0; i < info.orderedDateCols.length; i++) {
+    if (info.orderedDateCols[i].date > OPENING_DATE) return info.orderedDateCols[i].col;
+  }
+  return null;
+}
+
+function syncToSheet1(ss, state) {
+  const sheet = getMainSheet(ss);
+  if (!sheet) return;
+  const tz = ss.getSpreadsheetTimeZone ? ss.getSpreadsheetTimeZone() : 'Europe/London';
+  const info = parseSheet1Structure(sheet, tz);
+  if (info.orderedDateCols.length === 0) return;
+
+  // 1. Clear all future tracker-managed columns (> OPENING_DATE) so edits & deletions stay exact
+  const futureCols = info.orderedDateCols.filter(x => x.date > OPENING_DATE);
+  const attRowNums = Object.keys(info.attRows).map(k => info.attRows[k]);
+  const payRowNums = Object.keys(info.payRows).map(k => info.payRows[k]);
+
+  futureCols.forEach(item => {
+    sheet.getRange(3, item.col).clearContent();
+    sheet.getRange(4, item.col).clearContent();
+    attRowNums.forEach(r => sheet.getRange(r, item.col).clearContent());
+    payRowNums.forEach(r => sheet.getRange(r, item.col).clearContent());
+  });
+
+  // 2. One-time reconciliation in OPENING_DATE (27/11/26) column so Sheet1 Col D matches 27/11/26 balances
+  const recCol = info.dateCols[OPENING_DATE];
+  if (recCol) {
+    const marker = String(sheet.getRange(8, recCol).getValue() || '').trim();
+    if (marker !== RECONCILE_MARKER) {
+      // Clear any previous reconciliation attempts in that column's payment cells, flush, read Col D
+      payRowNums.forEach(r => sheet.getRange(r, recCol).clearContent());
+      if (typeof SpreadsheetApp !== 'undefined' && SpreadsheetApp.flush) SpreadsheetApp.flush();
+
+      Object.keys(OPENING_SHEET1_BALANCES).forEach(pid => {
+        const aRow = info.attRows[pid];
+        const pRow = info.payRows[pid];
+        if (!aRow || !pRow) return;
+        const currentBal = Number(sheet.getRange(aRow, 4).getValue()) || 0;
+        const targetBal = OPENING_SHEET1_BALANCES[pid];
+        const adj = round2(targetBal - currentBal);
+        if (Math.abs(adj) >= 0.01) {
+          sheet.getRange(pRow, recCol).setValue(adj);
+        }
+      });
+      sheet.getRange(8, recCol).setValue(RECONCILE_MARKER);
+    }
+  }
+
+  // 3. Write all sessions after OPENING_DATE directly into Sheet1
+  const sessions = (state.sessions || []).filter(s => s.id !== 'historical_summary' && s.date && s.date > OPENING_DATE);
+  sessions.forEach(s => {
+    const col = findDateColForEntry(info, s.date, true);
+    if (!col) return;
+    sheet.getRange(3, col).setValue(Number(s.courts) || 1);
+    sheet.getRange(4, col).setValue(Number(s.costPerCourt) || 10);
+    const att = s.attendance || {};
+    Object.keys(att).forEach(pid => {
+      const spots = Number(att[pid]) || 0;
+      const r = info.attRows[pid];
+      if (r && spots > 0) {
+        sheet.getRange(r, col).setValue(spots);
+      }
+    });
+  });
+
+  // 4. Write all payments after OPENING_DATE directly into Sheet1 Payment tracking rows
+  const payTotals = {}; // key: "col:pid" -> sum
+  (state.payments || []).forEach(pay => {
+    if (!pay.date || pay.date === 'Opening' || pay.date === 'Imported' || pay.date <= OPENING_DATE) return;
+    const col = findDateColForEntry(info, pay.date, true);
+    if (!col) return;
+    const key = col + ':' + pay.playerId;
+    payTotals[key] = round2((payTotals[key] || 0) + (Number(pay.amount) || 0));
+  });
+
+  Object.keys(payTotals).forEach(key => {
+    const parts = key.split(':');
+    const col = Number(parts[0]);
+    const pid = parts[1];
+    const r = info.payRows[pid];
+    const amt = payTotals[key];
+    if (r && Math.abs(amt) >= 0.01) {
+      sheet.getRange(r, col).setValue(amt);
+    }
+  });
+}
+
 function updateReadableTabs(ss, state) {
+  // Always sync directly into Sheet1 first
+  syncToSheet1(ss, state);
+
   const players = state.players || [];
   const sessions = state.sessions || [];
   const payments = state.payments || [];
   const balances = computeBalances(state);
 
-  // 1. Tracker Balances tab
+  // Companion Tab 1: Tracker Balances
   const balSheet = getOrCreateSheet(ss, BALANCES_TAB, false);
   const balRows = [['Player', 'Total Spots', 'Total Charged (£)', 'Total Paid (£)', 'Balance (£)', 'Status']];
   balances.forEach(b => {
@@ -222,14 +415,14 @@ function updateReadableTabs(ss, state) {
   balSheet.getRange(1, 1, 1, 6).setFontWeight('bold');
   if (balRows.length > 1) balSheet.getRange(2, 3, balRows.length - 1, 3).setNumberFormat('£#,##0.00');
 
-  // 2. Tracker Weekly Sheet tab
+  // Companion Tab 2: Tracker Weekly Sheet
   const wkSheet = getOrCreateSheet(ss, WEEKLY_TAB, false);
   const summary = sessions.find(s => s.id === 'historical_summary');
   const orderedSessions = (summary ? [summary] : []).concat(
     sessions.filter(s => s.id !== 'historical_summary').sort((a, b) => (a.date || '').localeCompare(b.date || ''))
   );
   const header = ['Player']
-    .concat(orderedSessions.map(s => s.id === 'historical_summary' ? (s.label || 'Previous 66 Weeks') : s.date))
+    .concat(orderedSessions.map(s => s.id === 'historical_summary' ? (s.label || 'Opening (27 Nov)') : s.date))
     .concat(['Total']);
   const costRow = ['Court Cost (£)']
     .concat(orderedSessions.map(s => getSessionTotalCost(s)))
